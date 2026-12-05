@@ -98,8 +98,10 @@ export function useTtsPlayback() {
   const assignedSrcRef = useRef<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const cacheKeyRef = useRef<string | null>(null);
+  const blobUrlCacheRef = useRef<Map<string, string>>(new Map());
   const abortRef = useRef<AbortController | null>(null);
   const playGenerationRef = useRef(0);
+  const endedWaitersRef = useRef<Array<() => void>>([]);
   const stopRef = useRef<() => void>(() => undefined);
   /** Stable identity for the TTS bus — must match claimExclusiveTts(self). */
   const stopperRef = useRef<(() => void) | null>(null);
@@ -116,6 +118,9 @@ export function useTtsPlayback() {
     audio.addEventListener("ended", () => {
       ttsLog("ended", { src: audio.src?.slice(0, 48) });
       setStatus("ended");
+      const waiters = endedWaitersRef.current;
+      endedWaitersRef.current = [];
+      waiters.forEach((resolve) => resolve());
     });
 
     audio.addEventListener("error", () => {
@@ -255,15 +260,20 @@ export function useTtsPlayback() {
 
       setError(null);
 
-      if (cacheKeyRef.current === trimmed && urlRef.current) {
+      const cachedUrl =
+        blobUrlCacheRef.current.get(trimmed) ??
+        (cacheKeyRef.current === trimmed ? urlRef.current : null);
+      if (cachedUrl) {
         ttsLog("cache hit", { textLen: trimmed.length });
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
         setStatus("loading");
+        urlRef.current = cachedUrl;
+        cacheKeyRef.current = trimmed;
         try {
           const ok = await playSrc(
-            urlRef.current,
+            cachedUrl,
             silentFail,
             controller.signal,
             generation
@@ -327,23 +337,14 @@ export function useTtsPlayback() {
           throw new Error("TTS returned empty audio");
         }
 
-        const previousUrl = urlRef.current;
         const url = URL.createObjectURL(blob);
         urlRef.current = url;
         cacheKeyRef.current = trimmed;
+        blobUrlCacheRef.current.set(trimmed, url);
         ttsLog("blob URL created", { url: url.slice(0, 48), size: blob.size });
 
-        // Assign new src before revoking the previous blob URL.
         audio.src = url;
         assignedSrcRef.current = url;
-
-        if (previousUrl && previousUrl !== url) {
-          URL.revokeObjectURL(previousUrl);
-          ttsLog("revoked", {
-            reason: "replaced",
-            url: previousUrl.slice(0, 48),
-          });
-        }
 
         const ok = await playSrc(url, silentFail, controller.signal, generation);
         return ok;
@@ -375,7 +376,35 @@ export function useTtsPlayback() {
     [ensureAudio, playSrc]
   );
 
+  const playToCompletion = useCallback(
+    async (text: string, options?: TtsPlayOptions): Promise<boolean> => {
+      const started = await play(text, options);
+      if (!started) return false;
+      const generation = playGenerationRef.current;
+      const audio = audioRef.current;
+      if (!audio || audio.ended) return generation === playGenerationRef.current;
+
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          audio.removeEventListener("ended", finish);
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = window.setTimeout(finish, 30000);
+        audio.addEventListener("ended", finish);
+        if (audio.ended || audio.paused) finish();
+      });
+
+      return generation === playGenerationRef.current;
+    },
+    [play]
+  );
+
   useEffect(() => {
+    const blobUrlCache = blobUrlCacheRef.current;
     return () => {
       playGenerationRef.current += 1;
       abortRef.current?.abort();
@@ -387,8 +416,11 @@ export function useTtsPlayback() {
       }
       audioRef.current = null;
       assignedSrcRef.current = null;
+      blobUrlCache.forEach((cachedUrl) => {
+        URL.revokeObjectURL(cachedUrl);
+      });
+      blobUrlCache.clear();
       if (urlRef.current) {
-        URL.revokeObjectURL(urlRef.current);
         ttsLog("revoked", { reason: "unmount" });
         urlRef.current = null;
       }
@@ -399,6 +431,7 @@ export function useTtsPlayback() {
     status,
     error,
     play,
+    playToCompletion,
     stop,
     unlock: unlockTtsAudio,
     isLoading: status === "loading",
