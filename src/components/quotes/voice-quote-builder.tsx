@@ -38,6 +38,7 @@ import {
   EM_CALL_TTS_VOICE,
 } from "@/lib/em-call/greeting";
 import { useTtsPlayback } from "@/hooks/use-tts-playback";
+import { useMaterialsReviewConversation } from "@/hooks/use-materials-review-conversation";
 import { unlockTtsAudio } from "@/lib/tts-audio-bus";
 import { useVoiceRecorder } from "@/hooks/use-voice-recorder";
 import type { VoiceRecordingMeta } from "@/hooks/use-voice-recorder";
@@ -403,6 +404,20 @@ function VoiceQuoteBuilderInner({
   const startRecordingRef = useRef<() => Promise<void>>(async () => undefined);
   const materialsRef = useRef(materials);
   materialsRef.current = materials;
+  const openUploadPricingRef = useRef<() => void>(() => undefined);
+  const materialsReview = useMaterialsReviewConversation({
+    getMaterials: () => materialsRef.current,
+    setMaterials,
+    playToCompletion: tts.playToCompletion,
+    ttsOptions: {
+      voice: EM_CALL_TTS_VOICE,
+      instructions: EM_CALL_TTS_INSTRUCTIONS,
+      silentFail: true,
+    },
+    onMoveToPricing: () => openUploadPricingRef.current(),
+  });
+  const startMaterialsReviewRef = useRef(materialsReview.begin);
+  startMaterialsReviewRef.current = materialsReview.begin;
 
   projectNameRef.current = projectName;
   transcriptRef.current = transcript;
@@ -638,6 +653,12 @@ function VoiceQuoteBuilderInner({
         }
 
         setPhase("ready");
+        const nextCount = append
+          ? materialsRef.current.length + mapped.materials.length
+          : mapped.materials.length;
+        if (nextCount > 0) {
+          void startMaterialsReviewRef.current(nextCount);
+        }
       } catch (error) {
         setPhase("error");
         setPipelineError(
@@ -755,6 +776,12 @@ function VoiceQuoteBuilderInner({
         if (prompt?.kind === "title_confirm") {
           settlePhase();
           if (isAffirmativeUtterance(nextChunk)) {
+            titleConfirmedRef.current = true;
+            setEmaTitleState("hidden");
+            if (materialsRef.current.length > 0) {
+              void startMaterialsReviewRef.current();
+              return;
+            }
             const hint = extractSupplierHint(nextChunk);
             beginSupplierVoiceFlowRef.current(hint ?? undefined);
             return;
@@ -1095,6 +1122,7 @@ function VoiceQuoteBuilderInner({
     // Unlock audio during the click gesture so post-await TTS can play.
     unlockTtsAudio();
     lastSpokenRef.current = null;
+    await materialsReview.prepareFromUserGesture();
 
     const hadMaterials = materials.length > 0;
     const newPortion = hadMaterials
@@ -1182,6 +1210,13 @@ function VoiceQuoteBuilderInner({
       }
 
       setPhase("ready");
+
+      const nextCount = hadMaterials
+        ? materials.length + mapped.materials.length
+        : mapped.materials.length;
+      if (userAlreadySetTitle && nextCount > 0) {
+        void startMaterialsReviewRef.current(nextCount);
+      }
     } catch (error) {
       setPhase("error");
       setPipelineError(
@@ -1190,7 +1225,7 @@ function VoiceQuoteBuilderInner({
           : "Couldn't parse that, try again or add items manually"
       );
     }
-  }, [isRecording, materials.length, phase, speakThenListen]);
+  }, [isRecording, materials.length, materialsReview, phase, speakThenListen]);
 
   useEffect(() => {
     if (!embedded || !isRecording) return;
@@ -1327,8 +1362,10 @@ function VoiceQuoteBuilderInner({
       );
       return;
     }
+    materialsReview.stop();
     setActiveModal("uploadPricing");
   }
+  openUploadPricingRef.current = openUploadSupplierPricing;
 
   function handleApplySupplierPrices(
     updates: { materialId: string; unitCost: number }[]
@@ -1352,6 +1389,10 @@ function VoiceQuoteBuilderInner({
     if (phase === "transcribing" || phase === "extracting") return;
     // Keep TTS unlock warm from mic start/stop gestures (used after async extract).
     unlockTtsAudio();
+    if (materialsReview.active) {
+      await materialsReview.handleTapToTalk();
+      return;
+    }
     if (isRecording) {
       const wasConversational = conversationalModeRef.current;
       const wasTitleCapture = titleCaptureModeRef.current;
@@ -1420,11 +1461,23 @@ function VoiceQuoteBuilderInner({
     if (!next) return;
     setProjectName(next);
     titleManuallySetRef.current = true;
+    titleConfirmedRef.current = true;
+    setEmaTitleState("hidden");
+    if (materialsRef.current.length > 0) {
+      void startMaterialsReviewRef.current();
+      return;
+    }
     openSupplierAfterTitleConfirm();
   }
 
   function handleEmaConfirm() {
     if (!projectNameRef.current.trim()) return;
+    titleConfirmedRef.current = true;
+    setEmaTitleState("hidden");
+    if (materialsRef.current.length > 0) {
+      void startMaterialsReviewRef.current();
+      return;
+    }
     openSupplierAfterTitleConfirm();
   }
 
@@ -1568,6 +1621,7 @@ function VoiceQuoteBuilderInner({
     lastSpokenRef.current = null;
     tts.stop();
     setActionFeedback(null);
+    materialsReview.release();
   }
 
   function handleStartOver() {
@@ -1591,6 +1645,7 @@ function VoiceQuoteBuilderInner({
       showFeedback("error", "Add at least one material first.");
       return;
     }
+    materialsReview.stop();
 
     let nextTitle = projectName.trim();
     if (!nextTitle) {
@@ -2312,6 +2367,12 @@ function VoiceQuoteBuilderInner({
           onCancelSupplierSend={handleCancelSupplierSend}
           onChangeSupplierSend={handleChangeSupplierSend}
           isSupplierSending={isActionBusy}
+          reviewActive={materialsReview.active}
+          reviewLabel={materialsReview.label}
+          reviewMessage={materialsReview.message}
+          reviewLevels={materialsReview.levels}
+          onTapToTalk={() => void materialsReview.handleTapToTalk()}
+          onConfirmMaterials={() => void handleConfirmMaterials()}
         />
         {sharedModals}
       </div>
@@ -2454,14 +2515,32 @@ function VoiceQuoteBuilderInner({
                   )}
                 </button>
                 <p className="mt-3 text-sm font-medium text-slate-300">
-                  {phase === "transcribing"
-                    ? "Transcribing…"
-                    : phase === "extracting"
-                      ? "Extracting…"
-                      : isRecording
-                        ? "Tap to stop"
-                        : "Tap to record"}
+                  {materialsReview.active
+                    ? materialsReview.label
+                    : phase === "transcribing"
+                      ? "Transcribing…"
+                      : phase === "extracting"
+                        ? "Extracting…"
+                        : isRecording
+                          ? "Tap to stop"
+                          : "Tap to record"}
                 </p>
+                {(materialsReview.active || materials.length > 0) && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void materialsReview.handleTapToTalk()}
+                      className="mt-3 rounded-full border border-accent/40 bg-accent/15 px-4 py-2 text-sm font-semibold text-white hover:bg-accent/25"
+                    >
+                      Tap to talk
+                    </button>
+                    {materialsReview.message ? (
+                      <p className="mt-2 text-center text-xs text-slate-400">
+                        {materialsReview.message}
+                      </p>
+                    ) : null}
+                  </>
+                )}
 
                 <div
                   className={`mt-5 flex w-full items-end justify-center rounded-xl border border-white/10 bg-navy/50 px-3 py-2 ${
@@ -2571,7 +2650,9 @@ function VoiceQuoteBuilderInner({
                   <p className="mt-1 text-sm text-slate-300">{statusCard.detail}</p>
                   {phase === "ready" && (
                     <p className="mt-1 text-sm text-slate-400">
-                      You can edit items, merge materials or continue speaking.
+                      {materialsReview.active
+                        ? materialsReview.label
+                        : "You can edit items, merge materials or continue speaking."}
                     </p>
                   )}
                   {statusCard.footer && (
@@ -2638,6 +2719,14 @@ function VoiceQuoteBuilderInner({
                       ? "Unmerge Materials"
                       : "Merge Materials"}
                     <IconInfo className="h-3.5 w-3.5 text-slate-500" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmMaterials()}
+                    disabled={materials.length === 0 && labourItems.length === 0}
+                    className={`${touchBtnSecondary} gap-2 px-3 py-2 text-xs disabled:opacity-40`}
+                  >
+                    Confirm Materials
                   </button>
                   <button
                     type="button"

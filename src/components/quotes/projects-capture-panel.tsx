@@ -117,6 +117,12 @@ export function ProjectsCapturePanel({
   onCancelSupplierSend,
   onChangeSupplierSend,
   isSupplierSending,
+  reviewActive,
+  reviewLabel,
+  reviewMessage,
+  reviewLevels,
+  onTapToTalk,
+  onConfirmMaterials,
 }: {
   projectName: string;
   onProjectNameChange: (value: string) => void;
@@ -197,6 +203,12 @@ export function ProjectsCapturePanel({
   onCancelSupplierSend: () => void;
   onChangeSupplierSend: () => void;
   isSupplierSending: boolean;
+  reviewActive: boolean;
+  reviewLabel: string;
+  reviewMessage: string | null;
+  reviewLevels: number[] | null | undefined;
+  onTapToTalk: () => void;
+  onConfirmMaterials: () => void;
 }) {
   const bannerText =
     recorderError ||
@@ -209,8 +221,13 @@ export function ProjectsCapturePanel({
         ? "success"
         : "info";
 
-  const listeningLabel =
-    phase === "transcribing"
+  const reviewListening = reviewActive && reviewLabel === "Listening…";
+  const showLiveWave = isRecording || reviewListening;
+  const liveLevels = reviewActive ? reviewLevels : micLevels;
+
+  const listeningLabel = reviewActive
+    ? reviewLabel
+    : phase === "transcribing"
       ? "Transcribing…"
       : phase === "extracting"
         ? "Extracting…"
@@ -257,14 +274,14 @@ export function ProjectsCapturePanel({
       </div>
 
       <div className={styles.micRow}>
-        {isRecording ? (
-          <LiveWave levels={micLevels} listening />
+        {showLiveWave ? (
+          <LiveWave levels={liveLevels} listening />
         ) : (
           <IdleWave side="left" />
         )}
 
         <div className={styles.micCluster}>
-          {isRecording ? (
+          {showLiveWave ? (
             <img
               src="/Emmax.png"
               alt=""
@@ -272,7 +289,7 @@ export function ProjectsCapturePanel({
               aria-hidden="true"
             />
           ) : null}
-          {isRecording ? (
+          {isRecording && !reviewActive ? (
             <button
               type="button"
               className={styles.stopBtn}
@@ -307,8 +324,8 @@ export function ProjectsCapturePanel({
           )}
         </div>
 
-        {isRecording ? (
-          <LiveWave levels={micLevels} listening />
+        {showLiveWave ? (
+          <LiveWave levels={liveLevels} listening />
         ) : (
           <IdleWave side="right" />
         )}
@@ -317,7 +334,7 @@ export function ProjectsCapturePanel({
       <div className={styles.recMeta}>
         <span className={`${styles.live} ${isRecording ? "" : styles.liveIdle}`}>
           {isRecording ? <span className={styles.liveDot} /> : null}
-          {isRecording ? "I'm listening…" : listeningLabel}
+          {isRecording && !reviewActive ? "I'm listening…" : listeningLabel}
         </span>
         <span className={styles.timer}>
           <svg viewBox="0 0 16 16" fill="none">
@@ -349,7 +366,34 @@ export function ProjectsCapturePanel({
             "Extract Materials"
           )}
         </button>
+        {materials.length > 0 ? (
+          <button
+            type="button"
+            className={styles.confirmMaterialsBtn}
+            onClick={onConfirmMaterials}
+            disabled={isBusy}
+          >
+            Confirm Materials
+          </button>
+        ) : null}
       </div>
+
+      {reviewActive || materials.length > 0 ? (
+        <div className={styles.reviewBar}>
+          <span className={styles.reviewState}>{reviewLabel}</span>
+          <button
+            type="button"
+            className={styles.tapTalkBtn}
+            onClick={onTapToTalk}
+            disabled={isBusy && !reviewActive}
+          >
+            Tap to talk
+          </button>
+          {reviewMessage ? (
+            <p className={styles.reviewHint}>{reviewMessage}</p>
+          ) : null}
+        </div>
+      ) : null}
 
       {bannerText ? (
         <div
