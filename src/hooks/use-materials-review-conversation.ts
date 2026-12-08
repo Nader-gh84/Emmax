@@ -11,26 +11,18 @@ import { useConversationMic } from "@/hooks/use-conversation-mic";
 import type { VoiceRecordingMeta } from "@/hooks/use-voice-recorder";
 import type { TtsPlayOptions } from "@/hooks/use-tts-playback";
 
+/** Idle listen window before Ema closes the mic. Shorten for testing. */
+export const IDLE_CLOSE_MS = 60_000;
 const RESUME_AFTER_TTS_MS = 300;
-const NUDGE_SILENCE_MS = 7000;
-const IDLE_AFTER_NUDGE_MS = 10000;
 
 export type MaterialsReviewUiState =
   | "idle"
   | "listening"
   | "thinking"
-  | "speaking";
+  | "speaking"
+  | "off";
 
-type PendingConfirm =
-  | { kind: "remove"; itemId: string; name: string }
-  | { kind: "move_on" }
-  | null;
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
+type PendingConfirm = { kind: "remove"; itemId: string; name: string } | null;
 
 function toSnapshot(materials: MaterialItem[]): EmaMaterialSnapshot[] {
   return materials.map((item) => ({
@@ -42,11 +34,17 @@ function toSnapshot(materials: MaterialItem[]): EmaMaterialSnapshot[] {
   }));
 }
 
+function itemKey(name: string, brand: string): string {
+  return `${name.trim().toLowerCase()}|${brand.trim().toLowerCase()}`;
+}
+
 function labelFor(state: MaterialsReviewUiState): string {
-  if (state === "listening") return "Listening…";
+  if (state === "listening") {
+    return "Listening… say a change or add more items";
+  }
   if (state === "thinking") return "Thinking…";
   if (state === "speaking") return "Ema is speaking…";
-  return "Tap to talk";
+  return "Mic is off. Tap to talk";
 }
 
 export function useMaterialsReviewConversation(options: {
@@ -55,8 +53,8 @@ export function useMaterialsReviewConversation(options: {
     updater: MaterialItem[] | ((current: MaterialItem[]) => MaterialItem[])
   ) => void;
   playToCompletion: (text: string, ttsOptions?: TtsPlayOptions) => Promise<boolean>;
+  stopPlayback?: () => void;
   ttsOptions: TtsPlayOptions;
-  onMoveToPricing: () => void;
 }) {
   const getMaterialsRef = useRef(options.getMaterials);
   getMaterialsRef.current = options.getMaterials;
@@ -64,22 +62,24 @@ export function useMaterialsReviewConversation(options: {
   setMaterialsRef.current = options.setMaterials;
   const playToCompletionRef = useRef(options.playToCompletion);
   playToCompletionRef.current = options.playToCompletion;
+  const stopPlaybackRef = useRef(options.stopPlayback);
+  stopPlaybackRef.current = options.stopPlayback;
   const ttsOptionsRef = useRef(options.ttsOptions);
   ttsOptionsRef.current = options.ttsOptions;
-  const onMoveToPricingRef = useRef(options.onMoveToPricing);
-  onMoveToPricingRef.current = options.onMoveToPricing;
 
   const [active, setActive] = useState(false);
-  const [uiState, setUiState] = useState<MaterialsReviewUiState>("idle");
+  const [uiState, setUiState] = useState<MaterialsReviewUiState>("off");
   const [message, setMessage] = useState<string | null>(null);
   const activeRef = useRef(false);
-  const uiStateRef = useRef<MaterialsReviewUiState>("idle");
+  const uiStateRef = useRef<MaterialsReviewUiState>("off");
   const generationRef = useRef(0);
   const lastEmaLinesRef = useRef<string[]>([]);
   const pendingRef = useRef<PendingConfirm>(null);
-  const nudgedRef = useRef(false);
   const silenceTimerRef = useRef<number | null>(null);
   const resumeTimerRef = useRef<number | null>(null);
+  const idleDeadlineRef = useRef<number>(0);
+  const transcribeInFlightRef = useRef(false);
+  const closingMicRef = useRef(false);
   const turnHandlerRef = useRef<
     (blob: Blob, meta: VoiceRecordingMeta) => Promise<void>
   >(async () => undefined);
@@ -100,7 +100,6 @@ export function useMaterialsReviewConversation(options: {
       void turnHandlerRef.current(blob, meta);
     },
     onSpeechStart: () => {
-      nudgedRef.current = false;
       if (silenceTimerRef.current != null) {
         window.clearTimeout(silenceTimerRef.current);
         silenceTimerRef.current = null;
@@ -120,13 +119,13 @@ export function useMaterialsReviewConversation(options: {
     lastEmaLinesRef.current = [...lastEmaLinesRef.current, text].slice(-2);
   }, []);
 
-  const failIdle = useCallback(
-    (spoken?: string) => {
+  const setMicOff = useCallback(
+    (hint?: string) => {
       clearTimers();
       micRef.current.pauseListening();
-      const line = spoken || pickPhrase("error_generic");
-      setMessage(line);
-      setUi("idle");
+      micRef.current.releaseStream();
+      setUi("off");
+      setMessage(hint ?? null);
     },
     [clearTimers, setUi]
   );
@@ -143,88 +142,119 @@ export function useMaterialsReviewConversation(options: {
         trimmed,
         ttsOptionsRef.current
       );
-      if (generation !== generationRef.current || !activeRef.current) {
+      if (generation !== generationRef.current) {
         return false;
       }
       if (!ok) {
-        failIdle(pickPhrase("error_generic"));
+        setMicOff(pickPhrase("error_generic"));
         return false;
       }
       return true;
     },
-    [failIdle, rememberLine, setUi]
+    [rememberLine, setMicOff, setUi]
   );
 
-  const goIdle = useCallback(() => {
-    clearTimers();
-    micRef.current.pauseListening();
-    setUi("idle");
-  }, [clearTimers, setUi]);
+  const closeMicAfterIdle = useCallback(
+    async (generation: number) => {
+      if (closingMicRef.current) return;
+      closingMicRef.current = true;
+      clearTimers();
+      micRef.current.pauseListening();
+      setUi("speaking");
+      const line = pickPhrase("mic_closing");
+      await speakLine(line, generation);
+      if (generation !== generationRef.current) {
+        closingMicRef.current = false;
+        return;
+      }
+      micRef.current.releaseStream();
+      setUi("off");
+      setMessage(null);
+      clearTimers();
+      closingMicRef.current = false;
+    },
+    [clearTimers, setUi, speakLine]
+  );
+
+  const armIdleTimer = useCallback(
+    (generation: number) => {
+      if (silenceTimerRef.current != null) {
+        window.clearTimeout(silenceTimerRef.current);
+        silenceTimerRef.current = null;
+      }
+      const remaining = idleDeadlineRef.current - Date.now();
+      if (remaining <= 0) {
+        void closeMicAfterIdle(generation);
+        return;
+      }
+      silenceTimerRef.current = window.setTimeout(() => {
+        if (generation !== generationRef.current || !activeRef.current) return;
+        if (uiStateRef.current !== "listening") return;
+        void closeMicAfterIdle(generation);
+      }, remaining);
+    },
+    [closeMicAfterIdle]
+  );
+
+  const resetIdleTimer = useCallback(
+    (generation: number) => {
+      idleDeadlineRef.current = Date.now() + IDLE_CLOSE_MS;
+      armIdleTimer(generation);
+    },
+    [armIdleTimer]
+  );
 
   const listenAfterSpeech = useCallback(
-    (generation: number) => {
+    (generation: number, resetIdle: boolean) => {
       if (generation !== generationRef.current || !activeRef.current) return;
-      clearTimers();
+      if (resumeTimerRef.current != null) {
+        window.clearTimeout(resumeTimerRef.current);
+      }
       resumeTimerRef.current = window.setTimeout(() => {
         if (generation !== generationRef.current || !activeRef.current) return;
-        if (!micRef.current.hasStream) {
-          failIdle(pickPhrase("error_generic"));
+        if (!micRef.current.hasLiveStream()) {
+          setMicOff(pickPhrase("error_generic"));
           return;
         }
         const started = micRef.current.startListening();
         if (!started) {
-          failIdle(pickPhrase("error_generic"));
+          setMicOff(pickPhrase("error_generic"));
           return;
         }
         setUi("listening");
-        nudgedRef.current = false;
-        silenceTimerRef.current = window.setTimeout(() => {
-          if (generation !== generationRef.current || !activeRef.current) return;
-          if (uiStateRef.current !== "listening") return;
-          void (async () => {
-            const line = pickPhrase("nudge");
-            const ok = await speakLine(line, generation);
-            if (!ok) return;
-            await delay(RESUME_AFTER_TTS_MS);
-            if (generation !== generationRef.current || !activeRef.current) {
-              return;
-            }
-            silenceTimerRef.current = window.setTimeout(() => {
-              if (generation !== generationRef.current || !activeRef.current) {
-                return;
-              }
-              goIdle();
-            }, IDLE_AFTER_NUDGE_MS);
-            if (!micRef.current.hasStream) {
-              goIdle();
-              return;
-            }
-            const resumed = micRef.current.startListening();
-            if (!resumed) {
-              goIdle();
-              return;
-            }
-            setUi("listening");
-            nudgedRef.current = true;
-          })();
-        }, NUDGE_SILENCE_MS);
+        if (resetIdle) {
+          resetIdleTimer(generation);
+        } else {
+          armIdleTimer(generation);
+        }
       }, RESUME_AFTER_TTS_MS);
     },
-    [clearTimers, failIdle, goIdle, setUi, speakLine]
+    [armIdleTimer, resetIdleTimer, setMicOff, setUi]
   );
 
   const applyAddItems = useCallback((items: NonNullable<EmaTurnResponse["args"]["items"]>) => {
-    setMaterialsRef.current((current) => [
-      ...current,
-      ...items.map((item) =>
-        createMaterialItem({
-          item: item.name,
-          brand: item.brand,
-          quantity: item.qty,
-          unit: item.unit,
-        })
-      ),
-    ]);
+    setMaterialsRef.current((current) => {
+      const next = current.map((item) => ({ ...item }));
+      for (const incoming of items) {
+        const key = itemKey(incoming.name, incoming.brand);
+        const existing = next.find(
+          (item) => itemKey(item.item, item.brand) === key
+        );
+        if (existing) {
+          existing.quantity += incoming.qty;
+        } else {
+          next.push(
+            createMaterialItem({
+              item: incoming.name,
+              brand: incoming.brand,
+              quantity: incoming.qty,
+              unit: incoming.unit,
+            })
+          );
+        }
+      }
+      return next;
+    });
   }, []);
 
   const applyUpdate = useCallback(
@@ -261,32 +291,14 @@ export function useMaterialsReviewConversation(options: {
         pendingRef.current = null;
         const line = pickPhrase("ack_removed", { name: pending.name });
         const ok = await speakLine(line, generation);
-        if (ok) listenAfterSpeech(generation);
+        if (ok) listenAfterSpeech(generation, true);
         return;
       }
 
       if (result.intent === "deny" && pending?.kind === "remove") {
         pendingRef.current = null;
         const ok = await speakLine("Okay, keeping it.", generation);
-        if (ok) listenAfterSpeech(generation);
-        return;
-      }
-
-      if (result.intent === "affirm" && pending?.kind === "move_on") {
-        pendingRef.current = null;
-        activeRef.current = false;
-        setActive(false);
-        clearTimers();
-        micRef.current.pauseListening();
-        setUi("idle");
-        onMoveToPricingRef.current();
-        return;
-      }
-
-      if (result.intent === "deny" && pending?.kind === "move_on") {
-        pendingRef.current = null;
-        const ok = await speakLine("Okay, still on the list.", generation);
-        if (ok) listenAfterSpeech(generation);
+        if (ok) listenAfterSpeech(generation, false);
         return;
       }
 
@@ -296,7 +308,7 @@ export function useMaterialsReviewConversation(options: {
         const items = result.args.items ?? [];
         applyAddItems(items);
         const ok = await speakLine(pickPhrase("ack_added"), generation);
-        if (ok) listenAfterSpeech(generation);
+        if (ok) listenAfterSpeech(generation, true);
         return;
       }
 
@@ -308,7 +320,7 @@ export function useMaterialsReviewConversation(options: {
           pickPhrase("ack_updated", { qty }),
           generation
         );
-        if (ok) listenAfterSpeech(generation);
+        if (ok) listenAfterSpeech(generation, true);
         return;
       }
 
@@ -321,7 +333,7 @@ export function useMaterialsReviewConversation(options: {
           name,
         };
         const ok = await speakLine(`Remove ${name}, right?`, generation);
-        if (ok) listenAfterSpeech(generation);
+        if (ok) listenAfterSpeech(generation, true);
         return;
       }
 
@@ -330,30 +342,25 @@ export function useMaterialsReviewConversation(options: {
           result.answer.trim() ||
           "I can only answer from the materials on this list.";
         const ok = await speakLine(answer, generation);
-        if (ok) listenAfterSpeech(generation);
+        if (ok) listenAfterSpeech(generation, true);
         return;
       }
 
-      if (result.intent === "done") {
-        const n = getMaterialsRef.current().length;
-        pendingRef.current = { kind: "move_on" };
-        const ok = await speakLine(pickPhrase("ask_move_on", { n }), generation);
-        if (ok) listenAfterSpeech(generation);
+      if (result.intent === "done" || result.intent === "affirm") {
+        listenAfterSpeech(generation, false);
         return;
       }
 
       const clarify =
         result.answer.trim() || pickPhrase("clarify_generic");
       const ok = await speakLine(clarify, generation);
-      if (ok) listenAfterSpeech(generation);
+      if (ok) listenAfterSpeech(generation, false);
     },
     [
       applyAddItems,
       applyRemove,
       applyUpdate,
-      clearTimers,
       listenAfterSpeech,
-      setUi,
       speakLine,
     ]
   );
@@ -361,18 +368,24 @@ export function useMaterialsReviewConversation(options: {
   const processTurn = useCallback(
     async (blob: Blob, meta: VoiceRecordingMeta) => {
       const generation = generationRef.current;
-      if (!activeRef.current) return;
+      if (!activeRef.current || closingMicRef.current) return;
+
+      if (transcribeInFlightRef.current) {
+        listenAfterSpeech(generation, false);
+        return;
+      }
 
       if (!meta.hasSpeech || blob.size === 0) {
         if (uiStateRef.current === "thinking" || uiStateRef.current === "speaking") {
           return;
         }
-        listenAfterSpeech(generation);
+        listenAfterSpeech(generation, false);
         return;
       }
 
       setUi("thinking");
       setMessage(null);
+      transcribeInFlightRef.current = true;
 
       try {
         const formData = new FormData();
@@ -391,13 +404,13 @@ export function useMaterialsReviewConversation(options: {
         if (generation !== generationRef.current || !activeRef.current) return;
 
         if (!transcribeResponse.ok && !transcribeData.noSpeech) {
-          failIdle(pickPhrase("error_generic"));
+          setMicOff(pickPhrase("error_generic"));
           return;
         }
 
         const transcript = transcribeData.transcript?.trim() ?? "";
         if (transcribeData.noSpeech || !transcript) {
-          listenAfterSpeech(generation);
+          listenAfterSpeech(generation, false);
           return;
         }
 
@@ -415,55 +428,88 @@ export function useMaterialsReviewConversation(options: {
         if (generation !== generationRef.current || !activeRef.current) return;
 
         if (!turnResponse.ok) {
-          failIdle(pickPhrase("error_generic"));
+          setMicOff(pickPhrase("error_generic"));
           return;
         }
 
         const result = (await turnResponse.json()) as EmaTurnResponse;
         if (!result?.intent) {
-          failIdle(pickPhrase("error_generic"));
+          setMicOff(pickPhrase("error_generic"));
           return;
         }
 
         await handleIntent(result, generation);
       } catch {
         if (generation !== generationRef.current || !activeRef.current) return;
-        failIdle(pickPhrase("error_generic"));
+        setMicOff(pickPhrase("error_generic"));
+      } finally {
+        transcribeInFlightRef.current = false;
       }
     },
-    [failIdle, handleIntent, listenAfterSpeech, setUi]
+    [handleIntent, listenAfterSpeech, setMicOff, setUi]
   );
 
   turnHandlerRef.current = processTurn;
 
+  const startListeningSession = useCallback(
+    async (generation: number) => {
+      if (!micRef.current.hasLiveStream()) {
+        const acquired = await micRef.current.acquireStream();
+        if (!acquired) {
+          setMicOff(pickPhrase("error_generic"));
+          return;
+        }
+      }
+      const started = micRef.current.startListening();
+      if (!started) {
+        setMicOff(pickPhrase("error_generic"));
+        return;
+      }
+      setUi("listening");
+      resetIdleTimer(generation);
+    },
+    [resetIdleTimer, setMicOff, setUi]
+  );
+
   const stop = useCallback(() => {
     generationRef.current += 1;
-    activeRef.current = false;
+    closingMicRef.current = false;
     pendingRef.current = null;
+    transcribeInFlightRef.current = false;
+    stopPlaybackRef.current?.();
     clearTimers();
     micRef.current.pauseListening();
-    setActive(false);
-    setUi("idle");
+    micRef.current.releaseStream();
+    setUi("off");
     setMessage(null);
   }, [clearTimers, setUi]);
 
-  const begin = useCallback(async (itemCount?: number) => {
-    if (activeRef.current) return;
+  const release = useCallback(() => {
+    stop();
+    activeRef.current = false;
+    setActive(false);
+    micRef.current.releaseStream();
+  }, [stop]);
+
+  const begin = useCallback(async () => {
+    if (
+      activeRef.current &&
+      (uiStateRef.current === "listening" ||
+        uiStateRef.current === "thinking" ||
+        uiStateRef.current === "speaking")
+    ) {
+      return;
+    }
     generationRef.current += 1;
     const generation = generationRef.current;
     activeRef.current = true;
     pendingRef.current = null;
-    nudgedRef.current = false;
+    closingMicRef.current = false;
     lastEmaLinesRef.current = [];
     setActive(true);
     setMessage(null);
-
-    const n = itemCount ?? getMaterialsRef.current().length;
-    const opening = pickPhrase("review_open", { n });
-    const ok = await speakLine(opening, generation);
-    if (!ok) return;
-    listenAfterSpeech(generation);
-  }, [listenAfterSpeech, speakLine]);
+    await startListeningSession(generation);
+  }, [startListeningSession]);
 
   const prepareFromUserGesture = useCallback(async () => {
     return mic.acquireStream();
@@ -474,36 +520,30 @@ export function useMaterialsReviewConversation(options: {
       return;
     }
 
+    if (uiStateRef.current === "listening") {
+      generationRef.current += 1;
+      stopPlaybackRef.current?.();
+      clearTimers();
+      micRef.current.pauseListening();
+      micRef.current.releaseStream();
+      setUi("off");
+      setMessage(null);
+      return;
+    }
+
     const acquired = await micRef.current.acquireStream();
     if (!acquired) {
-      failIdle(pickPhrase("error_generic"));
+      setMicOff(pickPhrase("error_generic"));
       return;
     }
 
-    if (!activeRef.current) {
-      await begin();
-      return;
-    }
-
-    if (uiStateRef.current === "listening") {
-      micRef.current.stopTurn();
-      return;
-    }
-
-    clearTimers();
+    generationRef.current += 1;
+    const generation = generationRef.current;
+    activeRef.current = true;
+    setActive(true);
     setMessage(null);
-    const started = micRef.current.startListening();
-    if (!started) {
-      failIdle(pickPhrase("error_generic"));
-      return;
-    }
-    setUi("listening");
-  }, [begin, clearTimers, failIdle, setUi]);
-
-  const release = useCallback(() => {
-    stop();
-    micRef.current.releaseStream();
-  }, [stop]);
+    await startListeningSession(generation);
+  }, [clearTimers, setMicOff, setUi, startListeningSession]);
 
   useEffect(() => {
     return () => {
