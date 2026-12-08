@@ -404,17 +404,16 @@ function VoiceQuoteBuilderInner({
   const startRecordingRef = useRef<() => Promise<void>>(async () => undefined);
   const materialsRef = useRef(materials);
   materialsRef.current = materials;
-  const openUploadPricingRef = useRef<() => void>(() => undefined);
   const materialsReview = useMaterialsReviewConversation({
     getMaterials: () => materialsRef.current,
     setMaterials,
     playToCompletion: tts.playToCompletion,
+    stopPlayback: tts.stop,
     ttsOptions: {
       voice: EM_CALL_TTS_VOICE,
       instructions: EM_CALL_TTS_INSTRUCTIONS,
       silentFail: true,
     },
-    onMoveToPricing: () => openUploadPricingRef.current(),
   });
   const startMaterialsReviewRef = useRef(materialsReview.begin);
   startMaterialsReviewRef.current = materialsReview.begin;
@@ -657,7 +656,7 @@ function VoiceQuoteBuilderInner({
           ? materialsRef.current.length + mapped.materials.length
           : mapped.materials.length;
         if (nextCount > 0) {
-          void startMaterialsReviewRef.current(nextCount);
+          void startMaterialsReviewRef.current();
         }
       } catch (error) {
         setPhase("error");
@@ -1215,7 +1214,7 @@ function VoiceQuoteBuilderInner({
         ? materials.length + mapped.materials.length
         : mapped.materials.length;
       if (userAlreadySetTitle && nextCount > 0) {
-        void startMaterialsReviewRef.current(nextCount);
+        void startMaterialsReviewRef.current();
       }
     } catch (error) {
       setPhase("error");
@@ -1365,7 +1364,6 @@ function VoiceQuoteBuilderInner({
     materialsReview.stop();
     setActiveModal("uploadPricing");
   }
-  openUploadPricingRef.current = openUploadSupplierPricing;
 
   function handleApplySupplierPrices(
     updates: { materialId: string; unitCost: number }[]
@@ -1645,7 +1643,8 @@ function VoiceQuoteBuilderInner({
       showFeedback("error", "Add at least one material first.");
       return;
     }
-    materialsReview.stop();
+    tts.stop();
+    materialsReview.release();
 
     let nextTitle = projectName.trim();
     if (!nextTitle) {

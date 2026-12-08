@@ -221,7 +221,8 @@ export function ProjectsCapturePanel({
         ? "success"
         : "info";
 
-  const reviewListening = reviewActive && reviewLabel === "Listening…";
+  const reviewListening =
+    reviewActive && reviewLabel.startsWith("Listening");
   const showLiveWave = isRecording || reviewListening;
   const liveLevels = reviewActive ? reviewLevels : micLevels;
 

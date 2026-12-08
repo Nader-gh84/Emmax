@@ -2,8 +2,7 @@ export type PhraseSituation =
   | "ack_added"
   | "ack_updated"
   | "ack_removed"
-  | "nudge"
-  | "ask_move_on"
+  | "mic_closing"
   | "clarify_generic"
   | "error_generic"
   | "review_open";
@@ -39,25 +38,13 @@ const PHRASES: Record<PhraseSituation, string[]> = {
     "That's out.",
     "Noted — {name} is gone.",
   ],
-  nudge: [
-    "Still there? Anything to change?",
-    "Want to tweak anything?",
-    "Need a change, or are we good?",
-    "I'm here if you want to adjust the list.",
-    "Anything else on materials?",
-    "Say a change, or we can move on.",
-    "Need me to fix a quantity?",
-    "Want to add or drop anything?",
-  ],
-  ask_move_on: [
-    "{n} items, ready. Move on to supplier pricing?",
-    "That's {n} items. Want me to go to supplier pricing?",
-    "List looks ready — {n} items. Pricing next?",
-    "{n} items on the list. Shall we do supplier pricing?",
-    "Okay, {n} items. Head to supplier pricing?",
-    "Ready with {n} items. Go to pricing?",
-    "{n} items, all set. Pricing now?",
-    "That's the list — {n} items. Continue to supplier pricing?",
+  mic_closing: [
+    "I've closed the mic. Whenever you're ready, tap the mic and we'll continue.",
+    "I'll close the mic for now. Come back anytime, just tap the mic and we'll pick up where we left off.",
+    "Mic's off. Tap it when you want to keep going.",
+    "I'll pause the mic. Tap it whenever you're ready to continue.",
+    "Closing the mic for now. Tap it and we'll pick up the list.",
+    "Mic is off. Tap to talk when you want to add or change something.",
   ],
   clarify_generic: [
     "Which item did you mean?",
@@ -95,8 +82,7 @@ const recentTemplates: Record<PhraseSituation, string[]> = {
   ack_added: [],
   ack_updated: [],
   ack_removed: [],
-  nudge: [],
-  ask_move_on: [],
+  mic_closing: [],
   clarify_generic: [],
   error_generic: [],
   review_open: [],

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { VoiceRecordingMeta } from "@/hooks/use-voice-recorder";
 
 const SILENCE_THRESHOLD = 0.015;
-const MIN_SPEECH_MS = 400;
+const LOW_VOLUME_RMS = 0.02;
+const MIN_SPEECH_MS = 600;
 const END_SILENCE_MS = 1200;
 const MAX_TURN_MS = 20000;
 const BAR_COUNT = 18;
@@ -126,10 +127,12 @@ export function useConversationMic(options: {
         setStatus("paused");
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
         const speechDurationMs = speechDurationMsRef.current;
+        const peakRms = peakRmsRef.current;
         const meta: VoiceRecordingMeta = {
           speechDurationMs,
-          peakRms: peakRmsRef.current,
-          hasSpeech: speechDurationMs >= MIN_SPEECH_MS,
+          peakRms,
+          hasSpeech:
+            speechDurationMs >= MIN_SPEECH_MS && peakRms >= LOW_VOLUME_RMS,
         };
         void onTurnCompleteRef.current(blob, meta);
       };
@@ -297,6 +300,12 @@ export function useConversationMic(options: {
     pauseListening,
     stopTurn: finishTurn,
     releaseStream,
+    hasLiveStream: () =>
+      Boolean(
+        streamRef.current
+          ?.getAudioTracks()
+          .some((track) => track.readyState === "live")
+      ),
     setError,
     isListening: status === "listening",
   };
