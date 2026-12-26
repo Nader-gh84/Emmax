@@ -86,7 +86,7 @@ function buildDetailRows(metrics: DashboardMetrics) {
       },
       {
         title: "My Quotes",
-        href: "/dashboard/projects",
+        href: "/dashboard/quotes",
         icon: IconProjects,
         stats: [
           { label: "Active", value: String(metrics.projectsActive) },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   IconDocument,
   IconEmployee,
@@ -319,6 +319,7 @@ function VoiceQuoteBuilderInner({
   uploadPricingParam: string | null;
   customerIdParam: string | null;
 }) {
+  const router = useRouter();
   const [showSidebar, setShowSidebar] = useState(!embedded);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [showAddItem, setShowAddItem] = useState(false);
@@ -1666,6 +1667,12 @@ function VoiceQuoteBuilderInner({
       });
       setQuoteId(result.quoteId);
       setQuoteNumber(result.quoteNumber);
+      if (embedded && result.quoteId) {
+        router.push(
+          `/dashboard/quotes?selected=${encodeURIComponent(result.quoteId)}&saved=1`
+        );
+        return;
+      }
       showFeedback(
         "success",
         result.quoteNumber

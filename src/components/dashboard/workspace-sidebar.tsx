@@ -13,12 +13,14 @@ import {
 import { UnreadCountBadge } from "@/components/dashboard/unread-count-badge";
 import { EmCallSidebarLauncher } from "@/components/em-call/em-call-launcher";
 import { useUnreadNotifications } from "@/hooks/use-unread-notifications";
+import { useWaitingQuoteCount } from "@/hooks/use-waiting-quote-count";
 
 function WorkspaceSidebarNav() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const section = searchParams.get("section");
   const { unreadCount } = useUnreadNotifications(20);
+  const waitingQuoteCount = useWaitingQuoteCount();
 
   return (
     <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
@@ -27,37 +29,45 @@ function WorkspaceSidebarNav() {
         const Icon = item.icon;
         const showInboxBadge =
           item.href === "/dashboard/inbox" && unreadCount > 0;
+        const showQuotesBadge =
+          item.href === "/dashboard/quotes" && waitingQuoteCount > 0;
 
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-              isActive
-                ? "bg-accent/15 text-white ring-1 ring-accent/40"
-                : "text-slate-400 hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <Icon
-              className={`h-5 w-5 shrink-0 ${
-                isActive ? "text-accent" : "text-slate-500"
+          <div key={item.href}>
+            <Link
+              href={item.href}
+              className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+                isActive
+                  ? "bg-accent/15 text-white ring-1 ring-accent/40"
+                  : "text-slate-400 hover:bg-white/5 hover:text-white"
               }`}
-            />
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {showInboxBadge ? <UnreadCountBadge count={unreadCount} /> : null}
-          </Link>
+            >
+              <Icon
+                className={`h-5 w-5 shrink-0 ${
+                  isActive ? "text-accent" : "text-slate-500"
+                }`}
+              />
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {showInboxBadge ? <UnreadCountBadge count={unreadCount} /> : null}
+              {showQuotesBadge ? (
+                <UnreadCountBadge count={waitingQuoteCount} />
+              ) : null}
+            </Link>
+            {item.href === "/dashboard/quotes" ? (
+              <span
+                aria-disabled="true"
+                className="mt-1 flex min-h-[44px] cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 opacity-60"
+              >
+                <IconInvoice className="h-5 w-5 shrink-0 text-slate-500" />
+                <span className="min-w-0 flex-1 truncate">Invoices</span>
+                <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  Coming soon
+                </span>
+              </span>
+            ) : null}
+          </div>
         );
       })}
-      <span
-        aria-disabled="true"
-        className="flex min-h-[44px] cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 opacity-60"
-      >
-        <IconInvoice className="h-5 w-5 shrink-0 text-slate-500" />
-        <span className="min-w-0 flex-1 truncate">Invoices</span>
-        <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-          Coming soon
-        </span>
-      </span>
     </nav>
   );
 }
@@ -87,26 +97,29 @@ export function WorkspaceSidebar() {
             {workspaceNavItems.map((item) => {
               const Icon = item.icon;
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-white/5 hover:text-white"
-                >
-                  <Icon className="h-5 w-5 shrink-0 text-slate-500" />
-                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                </Link>
+                <div key={item.href}>
+                  <Link
+                    href={item.href}
+                    className="flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 transition hover:bg-white/5 hover:text-white"
+                  >
+                    <Icon className="h-5 w-5 shrink-0 text-slate-500" />
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  </Link>
+                  {item.href === "/dashboard/quotes" ? (
+                    <span
+                      aria-disabled="true"
+                      className="mt-1 flex min-h-[44px] cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 opacity-60"
+                    >
+                      <IconInvoice className="h-5 w-5 shrink-0 text-slate-500" />
+                      <span className="min-w-0 flex-1 truncate">Invoices</span>
+                      <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Coming soon
+                      </span>
+                    </span>
+                  ) : null}
+                </div>
               );
             })}
-            <span
-              aria-disabled="true"
-              className="flex min-h-[44px] cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-400 opacity-60"
-            >
-              <IconInvoice className="h-5 w-5 shrink-0 text-slate-500" />
-              <span className="min-w-0 flex-1 truncate">Invoices</span>
-              <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                Coming soon
-              </span>
-            </span>
           </nav>
         }
       >
