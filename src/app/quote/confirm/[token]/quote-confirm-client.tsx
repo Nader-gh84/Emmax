@@ -13,6 +13,11 @@ import {
   touchTextarea,
 } from "@/components/quotes/ui";
 import type { PublicQuoteSummary } from "@/lib/quote-confirmation";
+import {
+  CHANGE_REQUEST_MAX_MESSAGE,
+  CHANGE_REQUEST_UI_MIN_MESSAGE,
+  type QuoteChangeRequestType,
+} from "@/lib/quote-change-request";
 
 type ViewMode = "review" | "declineForm" | "accepted" | "declined";
 
@@ -379,11 +384,17 @@ export function QuoteConfirmClient({
             </div>
           ) : null}
 
+          <ChangeRequestCard
+            token={token}
+            companyName={quote.company_name}
+            disabled={isConfirming || isDeclining}
+          />
+
           <button
             type="button"
             onClick={handleConfirm}
             disabled={isConfirming || isDeclining}
-            className={`${touchBtnPrimary} mt-8 w-full`}
+            className={`${touchBtnPrimary} mt-6 w-full`}
           >
             {isConfirming ? "Confirming..." : "Accept This Quote"}
           </button>
@@ -402,6 +413,153 @@ export function QuoteConfirmClient({
         </div>
       </div>
     </main>
+  );
+}
+
+const CHANGE_CHIPS: { type: QuoteChangeRequestType; label: string }[] = [
+  { type: "discount", label: "Ask for a discount" },
+  { type: "add_items", label: "Add items" },
+  { type: "remove_items", label: "Remove items" },
+  { type: "change_quantities", label: "Change quantities" },
+  { type: "other", label: "Other" },
+];
+
+function ChangeRequestCard({
+  token,
+  companyName,
+  disabled,
+}: {
+  token: string;
+  companyName: string;
+  disabled: boolean;
+}) {
+  const [requestType, setRequestType] = useState<QuoteChangeRequestType | null>(
+    null
+  );
+  const [message, setMessage] = useState("");
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+
+  const canSend =
+    Boolean(requestType) &&
+    message.trim().length >= CHANGE_REQUEST_UI_MIN_MESSAGE &&
+    !isSending &&
+    !disabled;
+
+  async function handleSend() {
+    if (!canSend || !requestType) return;
+    setIsSending(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/quote-change-request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          requestType,
+          message,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!response.ok || !data.ok) {
+        throw new Error(
+          data.error || "Unable to send your request. Please try again."
+        );
+      }
+      setSent(true);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send your request. Please try again."
+      );
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  return (
+    <section
+      id="changes"
+      className="mt-8 scroll-mt-6 rounded-2xl border border-white/10 bg-white/[0.02] p-5 sm:p-6"
+    >
+      {sent ? (
+        <p className="text-base leading-relaxed text-slate-200">
+          Request sent. {companyName} will send you an updated quote.
+        </p>
+      ) : (
+        <>
+          <h2 className="text-lg font-semibold text-white">
+            Want something changed?
+          </h2>
+          <p className="mt-1 text-sm leading-relaxed text-slate-400">
+            Ask for a discount, add or remove items, or change quantities.
+            We&apos;ll send you an updated quote.
+          </p>
+
+          <div className="mt-4 flex flex-wrap gap-2">
+            {CHANGE_CHIPS.map((chip) => {
+              const selected = requestType === chip.type;
+              return (
+                <button
+                  key={chip.type}
+                  type="button"
+                  disabled={disabled || isSending}
+                  onClick={() => setRequestType(chip.type)}
+                  className={`rounded-full border px-3 py-2 text-sm font-medium transition ${
+                    selected
+                      ? "border-accent bg-accent/15 text-white"
+                      : "border-white/15 bg-white/[0.03] text-slate-300 hover:border-white/30 hover:text-white"
+                  } disabled:cursor-not-allowed disabled:opacity-60`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <label htmlFor="change-request-message" className="sr-only">
+            Change request details
+          </label>
+          <textarea
+            id="change-request-message"
+            value={message}
+            maxLength={CHANGE_REQUEST_MAX_MESSAGE}
+            disabled={disabled || isSending}
+            onChange={(event) => setMessage(event.target.value)}
+            rows={4}
+            placeholder="e.g. Can you do 10% off? Please add 2 more outlets in the pantry."
+            className={`${touchTextarea} mt-4`}
+          />
+          <p className="mt-1 text-right text-xs text-slate-500">
+            {message.length}/{CHANGE_REQUEST_MAX_MESSAGE}
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">
+            Not sent until you tap the button. Nothing changes on this quote
+            yet.
+          </p>
+
+          {error ? (
+            <div className="mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              {error}
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => void handleSend()}
+            disabled={!canSend}
+            className={`${touchBtnSecondary} mt-4 w-full`}
+          >
+            {isSending ? "Sending…" : "Send change request"}
+          </button>
+        </>
+      )}
+    </section>
   );
 }
 

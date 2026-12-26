@@ -2,6 +2,7 @@ export const NOTIFICATION_TYPES = [
   "draft_quote",
   "quote_accepted",
   "quote_declined",
+  "change_requested",
   "supplier_price",
   "materials_confirmed",
   "employee_clock",
@@ -49,12 +50,20 @@ export function isNotificationType(value: string): value is NotificationType {
 }
 
 /**
- * Inbox / bell notification clicks open an in-place summary modal.
- * Navigation from notification rows is disabled — always returns null.
+ * Inbox / bell: most types open a summary modal.
+ * Change requests go to the quote on My Quotes.
  */
 export function getNotificationHref(
-  _notification: AppNotification
+  notification: AppNotification
 ): string | null {
+  if (
+    notification.type === "change_requested" &&
+    notification.quote_id?.trim()
+  ) {
+    return `/dashboard/quotes?selected=${encodeURIComponent(
+      notification.quote_id.trim()
+    )}`;
+  }
   return null;
 }
 

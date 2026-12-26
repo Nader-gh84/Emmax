@@ -289,12 +289,72 @@ function buildAcceptQuoteSection(acceptUrl: string): string {
                     <p style="margin:0;font-size:13px;color:#64748b;line-height:1.5;">
                       Click above to confirm and accept this quote online.
                     </p>
+                    <p style="margin:8px 0 0;font-size:12px;color:#94a3b8;line-height:1.5;">
+                      Need a change or a discount? <a href="${safeUrl}#changes" style="color:#64748b;text-decoration:underline;">Request it on the quote page.</a>
+                    </p>
                     <p style="margin:8px 0 0;font-size:12px;color:#94a3b8;line-height:1.5;word-break:break-all;">
                       Or copy this link: ${safeUrl}
                     </p>
                   </td>
                 </tr>
               </table>`;
+}
+
+export function buildQuoteChangeRequestedEmailHtml({
+  customerName,
+  quoteTitle,
+  preview,
+  dashboardUrl,
+}: {
+  customerName: string;
+  quoteTitle: string;
+  preview: string;
+  dashboardUrl: string;
+}): string {
+  return `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Change requested</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f1f5f9;padding:40px 20px;">
+    <tr>
+      <td align="center">
+        <table width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 4px 6px rgba(0,0,0,0.05);">
+          <tr>
+            <td style="background-color:#0F172A;padding:32px 40px;text-align:center;">
+              <h1 style="margin:0;font-size:24px;font-weight:bold;color:#ffffff;">Change requested</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:40px;">
+              <p style="margin:0 0 16px;font-size:16px;color:#475569;line-height:1.6;">
+                <strong style="color:#0f172a;">${escapeHtml(customerName)}</strong> asked for changes on
+                <strong style="color:#0f172a;">${escapeHtml(quoteTitle)}</strong>.
+              </p>
+              <p style="margin:0 0 24px;font-size:15px;color:#334155;line-height:1.6;">
+                ${escapeHtml(preview)}
+              </p>
+              <table width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td align="center">
+                    <a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;background-color:#3B82F6;color:#ffffff;font-size:16px;font-weight:600;text-decoration:none;padding:14px 28px;border-radius:10px;">
+                      Open quote
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 }
 
 export function buildQuoteAcceptedEmailHtml({

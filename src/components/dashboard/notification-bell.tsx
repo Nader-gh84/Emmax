@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState, useEffect } from "react";
 import { IconBell } from "@/components/dashboard/icons";
 import { NotificationDetailModals } from "@/components/dashboard/notification-detail-modals";
@@ -11,9 +12,11 @@ import { createClient } from "@/lib/supabase";
 import {
   type AppNotification,
   formatNotificationTime,
+  getNotificationHref,
 } from "@/types/notification";
 
 export function NotificationBell() {
+  const router = useRouter();
   const {
     notifications,
     unreadCount,
@@ -55,6 +58,11 @@ export function NotificationBell() {
     }
 
     setIsOpen(false);
+    const href = getNotificationHref(notification);
+    if (href) {
+      router.push(href);
+      return;
+    }
     await notificationDetail.open(notification);
   }
 

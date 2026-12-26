@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   IconCheckCircle,
   IconClock,
+  IconDocument,
   IconDocumentDraft,
   IconInbox,
   IconTrash,
@@ -17,6 +19,7 @@ import { createClient } from "@/lib/supabase";
 import {
   type AppNotification,
   formatNotificationTime,
+  getNotificationHref,
   groupNotificationsByDay,
 } from "@/types/notification";
 
@@ -30,6 +33,8 @@ function NotificationTypeIcon({ type }: { type: string }) {
       return <IconCheckCircle className={className} />;
     case "quote_declined":
       return <IconXCircle className={className} />;
+    case "change_requested":
+      return <IconDocument className={className} />;
     case "supplier_price":
       return <IconTruck className={className} />;
     case "materials_confirmed":
@@ -49,6 +54,8 @@ function typeAccent(type: string) {
       return "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30";
     case "quote_declined":
       return "bg-red-500/15 text-red-300 ring-red-500/30";
+    case "change_requested":
+      return "bg-amber-500/15 text-amber-300 ring-amber-500/30";
     case "supplier_price":
       return "bg-cyan-500/15 text-cyan-300 ring-cyan-500/30";
     case "materials_confirmed":
@@ -61,6 +68,7 @@ function typeAccent(type: string) {
 }
 
 export function InboxPage() {
+  const router = useRouter();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -203,6 +211,11 @@ export function InboxPage() {
   async function handleOpenNotification(notification: AppNotification) {
     void markAsRead(notification);
     setError(null);
+    const href = getNotificationHref(notification);
+    if (href) {
+      router.push(href);
+      return;
+    }
     await notificationDetail.open(notification);
   }
 
