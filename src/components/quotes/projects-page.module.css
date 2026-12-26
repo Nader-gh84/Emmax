@@ -1548,8 +1548,7 @@
 }
 
 .pCard {
-  padding: 10px 14px;
-  min-height: 84px;
+  padding: 12px 14px 14px;
   cursor: pointer;
   text-align: left;
   color: inherit;
@@ -1567,12 +1566,15 @@
   box-shadow: 0 0 0 1px var(--blue), 0 0 28px -16px var(--glow);
 }
 
+.pCardDim {
+  opacity: 0.62;
+}
+
 .pCardTop {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 64px;
 }
 
 .pCardMeta {
@@ -1619,16 +1621,17 @@
 
 .pCardRow {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 3px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
   min-width: 0;
 }
 
 .pCustomer {
   margin: 0;
   min-width: 0;
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1661,6 +1664,7 @@
 .pCreated {
   font-size: 12px;
   color: var(--text-mute);
+  flex-shrink: 0;
 }
 
 .pStepLabel {
@@ -1668,6 +1672,84 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--text-soft);
+}
+
+.ageChip {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.ageNeutral {
+  background: rgba(74, 222, 155, 0.12);
+  border-color: rgba(74, 222, 155, 0.32);
+  color: #4ade9b;
+}
+
+.ageWarning {
+  background: rgba(245, 166, 35, 0.14);
+  border-color: rgba(245, 166, 35, 0.35);
+  color: #f5c16a;
+}
+
+.ageDanger {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.38);
+  color: #fca5a5;
+}
+
+.ageMuted {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--glass-brd);
+  color: var(--text-mute);
+}
+
+.pMaterials {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-brd);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+  color: var(--text-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pAccounts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 8px;
+  min-height: 22px;
+}
+
+.pMoney {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 12px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-mute);
+}
+
+.pTotal {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.pBalanceSlot {
+  min-width: 0;
 }
 
 .pFacts {
@@ -1831,11 +1913,14 @@
   .btnNew {
     flex: 1;
   }
-  .pCard {
-    min-height: 0;
-  }
   .pTitleRow {
     flex-wrap: wrap;
+  }
+  .pAccounts {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .pBalanceSlot {
+    display: none;
   }
   .micBtn,
   .stopBtn {
