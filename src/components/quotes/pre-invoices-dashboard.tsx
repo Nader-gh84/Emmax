@@ -49,7 +49,12 @@ import {
   sendQuoteEmailAndPersist,
   type QuoteActionState,
 } from "@/lib/quote-actions";
-import type { Quote } from "@/types/quote";
+import { getQuoteAgeInfo } from "@/lib/quotes/quote-age";
+import {
+  formatCurrency,
+  type Quote,
+  type StoredMaterial,
+} from "@/types/quote";
 import type { Supplier } from "@/types/supplier";
 import type { CustomerSelectionMode } from "@/lib/quotes";
 
@@ -96,6 +101,20 @@ function statIcon(id: string, className = "h-5 w-5") {
       return <IconDocument className={className} />;
   }
 }
+function materialsPreviewLine(materials: StoredMaterial[] | undefined): string {
+  const list = Array.isArray(materials) ? materials : [];
+  if (list.length === 0) return "No materials listed";
+  const shown = list.slice(0, 3).map((row) => {
+    const qty = Number(row.quantity);
+    const qtyLabel = Number.isFinite(qty) ? String(qty) : "1";
+    const name = (row.item || "").trim() || "Item";
+    return `${qtyLabel}× ${name}`;
+  });
+  const extra = list.length - shown.length;
+  if (extra > 0) shown.push(`+ ${extra} more`);
+  return shown.join(" · ");
+}
+
 function currentStepLabel(project: PreInvoiceProjectCard): string | null {
   const byId = new Map(project.steps.map((step) => [step.id, step]));
   const active = PRE_INVOICE_WORKFLOW_STEPS.find(
@@ -112,6 +131,7 @@ function currentStepLabel(project: PreInvoiceProjectCard): string | null {
 
 function ProjectCard({
   project,
+  quote,
   busy,
   selected,
   onSelect,
@@ -120,6 +140,7 @@ function ProjectCard({
   onDelete,
 }: {
   project: PreInvoiceProjectCard;
+  quote: Quote | null;
   busy: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -128,52 +149,37 @@ function ProjectCard({
   onDelete: () => void;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const pricesUploaded = project.steps.some(
-    (step) => step.id === "upload_prices" && step.state === "completed"
-  );
+  const pricesUploaded = Boolean(quote?.supplier_pricing_uploaded_at) ||
+    project.steps.some(
+      (step) => step.id === "upload_prices" && step.state === "completed"
+    );
   const customerName = project.customerName.trim() || "No customer yet";
   const stepLabel = currentStepLabel(project);
+  const age = quote ? getQuoteAgeInfo(quote) : null;
+  const expired = age?.tone === "muted" && age.label === "Expired";
+  const materialsLine = materialsPreviewLine(quote?.materials);
 
   return (
     <article
       className={`${styles.card} ${styles.pCard} ${
         selected ? styles.pCardSelected : ""
-      }`}
+      } ${expired ? styles.pCardDim : ""}`}
       onClick={onSelect}
     >
-      <div className={styles.pCardTop}>
-        <div className={styles.pCardMeta}>
-          <div className={styles.pTitleRow}>
-            <span className={styles.pNum}>{project.projectNumber}</span>
-            <h3>{project.title}</h3>
-            <span
-              className={
-                project.statusTone === "accepted" || project.statusTone === "ready"
-                  ? `${styles.tag} ${styles.tagDone}`
-                  : project.statusTone === "start" || project.statusTone === "sent"
-                    ? `${styles.tag} ${styles.tagActive}`
-                    : styles.tag
-              }
-            >
-              {project.statusLabel}
-            </span>
-          </div>
-          <div className={styles.pCardRow}>
-            <p className={styles.pCustomer}>{customerName}</p>
-            {pricesUploaded ? (
-              <p className={styles.pPrice}>{project.priceLabel}</p>
-            ) : (
-              <p className={styles.pPricePending}>Pricing pending</p>
-            )}
-          </div>
-          <div className={styles.pCardRow}>
-            <span className={styles.pCreated}>{project.createdLabel}</span>
-            {stepLabel ? (
-              <span className={styles.pStepLabel}>{stepLabel}</span>
-            ) : null}
-          </div>
-        </div>
-
+      <div className={styles.pTitleRow}>
+        <span className={styles.pNum}>{project.projectNumber}</span>
+        <h3>{project.title}</h3>
+        <span
+          className={
+            project.statusTone === "accepted" || project.statusTone === "ready"
+              ? `${styles.tag} ${styles.tagDone}`
+              : project.statusTone === "start" || project.statusTone === "sent"
+                ? `${styles.tag} ${styles.tagActive}`
+                : styles.tag
+          }
+        >
+          {project.statusLabel}
+        </span>
         <div className={styles.pMore}>
           <button
             type="button"
@@ -224,6 +230,51 @@ function ProjectCard({
             </div>
           ) : null}
         </div>
+      </div>
+
+      <div className={styles.pCardRow}>
+        <p className={styles.pCustomer}>{customerName}</p>
+        <span className={styles.pCreated}>{project.createdLabel}</span>
+        {age ? (
+          <span
+            className={`${styles.ageChip} ${
+              age.tone === "warning"
+                ? styles.ageWarning
+                : age.tone === "danger"
+                  ? styles.ageDanger
+                  : age.tone === "muted"
+                    ? styles.ageMuted
+                    : styles.ageNeutral
+            }`}
+          >
+            {age.label}
+          </span>
+        ) : null}
+      </div>
+
+      <p className={styles.pMaterials} title={materialsLine}>
+        {materialsLine}
+      </p>
+
+      <div className={styles.pAccounts}>
+        {pricesUploaded && quote ? (
+          <div className={styles.pMoney}>
+            <span>
+              Subtotal {formatCurrency(Number(quote.subtotal) || 0)}
+            </span>
+            <span>Tax {formatCurrency(Number(quote.tax) || 0)}</span>
+            <strong className={styles.pTotal}>
+              Total {formatCurrency(Number(quote.grand_total) || 0)}
+            </strong>
+          </div>
+        ) : (
+          <p className={styles.pPricePending}>Pricing pending</p>
+        )}
+        {/* Reserved for a future Balance due / Paid chip. No payment data yet. */}
+        <span className={styles.pBalanceSlot} aria-hidden="true" />
+        {stepLabel ? (
+          <span className={styles.pStepLabel}>{stepLabel}</span>
+        ) : null}
       </div>
     </article>
   );
@@ -300,6 +351,16 @@ export function PreInvoicesDashboard() {
   }, [searchParams, router]);
 
   const stats = useMemo(() => buildPreInvoiceStats(cards), [cards]);
+
+  const sortedCards = useMemo(() => {
+    return [...cards].sort((a, b) => {
+      const quoteA = a.quoteId ? quotesById[a.quoteId] : undefined;
+      const quoteB = b.quoteId ? quotesById[b.quoteId] : undefined;
+      const timeA = quoteA?.updated_at || quoteA?.created_at || "";
+      const timeB = quoteB?.updated_at || quoteB?.created_at || "";
+      return timeB.localeCompare(timeA);
+    });
+  }, [cards, quotesById]);
 
   const selectedCard = useMemo(() => {
     if (!selectedQuoteId) return null;
@@ -868,10 +929,15 @@ export function PreInvoicesDashboard() {
                   </Link>
                 </div>
               ) : (
-                cards.map((project) => (
+                sortedCards.map((project) => (
                   <ProjectCard
                     key={project.id}
                     project={project}
+                    quote={
+                      project.quoteId
+                        ? quotesById[project.quoteId] ?? null
+                        : null
+                    }
                     busy={actionBusy}
                     selected={
                       selectedQuoteId === project.quoteId ||
