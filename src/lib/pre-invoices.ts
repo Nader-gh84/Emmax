@@ -88,7 +88,7 @@ export const PRE_INVOICE_WORKFLOW_STEPS: WorkflowStepDefinition[] = [
   {
     id: "create_quote",
     number: 4,
-    title: "Create Quote",
+    title: "Build Quote",
     description: "Generate quote for customer",
   },
   {

@@ -62,21 +62,6 @@ type ActiveModal =
   | { kind: "pdf_preview"; quoteId: string; pdfPath: string }
   | { kind: "start_date"; projectId: string };
 
-function IconStar({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="currentColor" viewBox="0 0 24 24">
-      <path d="M12 2.25l2.955 5.986 6.605.96-4.78 4.66 1.128 6.579L12 17.27l-5.908 3.165 1.128-6.579-4.78-4.66 6.605-.96L12 2.25z" />
-    </svg>
-  );
-}
-
-function IconStarOutline({ className }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-    </svg>
-  );
-}
 function IconCart({ className }: { className?: string }) {
   return (
     <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
@@ -111,6 +96,20 @@ function statIcon(id: string, className = "h-5 w-5") {
       return <IconDocument className={className} />;
   }
 }
+function currentStepLabel(project: PreInvoiceProjectCard): string | null {
+  const byId = new Map(project.steps.map((step) => [step.id, step]));
+  const active = PRE_INVOICE_WORKFLOW_STEPS.find(
+    (definition) => byId.get(definition.id)?.state === "active"
+  );
+  const current =
+    active ??
+    [...PRE_INVOICE_WORKFLOW_STEPS]
+      .reverse()
+      .find((definition) => byId.get(definition.id)?.state === "completed");
+  if (!current) return null;
+  return `Step ${current.number} · ${current.title}`;
+}
+
 function ProjectCard({
   project,
   busy,
@@ -128,8 +127,12 @@ function ProjectCard({
   onViewPdf: () => void;
   onDelete: () => void;
 }) {
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const pricesUploaded = project.steps.some(
+    (step) => step.id === "upload_prices" && step.state === "completed"
+  );
+  const customerName = project.customerName.trim() || "No customer yet";
+  const stepLabel = currentStepLabel(project);
 
   return (
     <article
@@ -140,26 +143,9 @@ function ProjectCard({
     >
       <div className={styles.pCardTop}>
         <div className={styles.pCardMeta}>
-          <span className={styles.pNum}>{project.projectNumber}</span>
           <div className={styles.pTitleRow}>
+            <span className={styles.pNum}>{project.projectNumber}</span>
             <h3>{project.title}</h3>
-            <button
-              type="button"
-              className={styles.iconBtn}
-              style={{
-                color: project.favorited ? "#fbbf24" : undefined,
-                width: 28,
-                height: 28,
-              }}
-              aria-label={project.favorited ? "Unfavorite" : "Favorite"}
-              onClick={(event) => event.stopPropagation()}
-            >
-              {project.favorited ? (
-                <IconStar className="h-4 w-4" />
-              ) : (
-                <IconStarOutline className="h-4 w-4" />
-              )}
-            </button>
             <span
               className={
                 project.statusTone === "accepted" || project.statusTone === "ready"
@@ -172,44 +158,20 @@ function ProjectCard({
               {project.statusLabel}
             </span>
           </div>
-          <p className={styles.pCustomer}>{project.customerName}</p>
-          <p className={styles.pAddress}>{project.address}</p>
-          <p className={styles.pPrice}>{project.priceLabel}</p>
-          <div className={styles.pFacts}>
-            <span>{project.materialsCount} materials</span>
-            <span>{project.createdLabel}</span>
+          <div className={styles.pCardRow}>
+            <p className={styles.pCustomer}>{customerName}</p>
+            {pricesUploaded ? (
+              <p className={styles.pPrice}>{project.priceLabel}</p>
+            ) : (
+              <p className={styles.pPricePending}>Pricing pending</p>
+            )}
           </div>
-          <div className={styles.pFacts}>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                setDetailsOpen((open) => !open);
-              }}
-              className={styles.howItWorks}
-            >
-              {detailsOpen ? "Hide details" : "View details"}
-            </button>
-            {project.pdfPath ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onViewPdf();
-                }}
-                className={styles.toolBtn}
-              >
-                View PDF
-              </button>
+          <div className={styles.pCardRow}>
+            <span className={styles.pCreated}>{project.createdLabel}</span>
+            {stepLabel ? (
+              <span className={styles.pStepLabel}>{stepLabel}</span>
             ) : null}
           </div>
-          {detailsOpen ? (
-            <p className={styles.nextAction} style={{ marginTop: 8 }}>
-              Quote ID: {project.quoteId || "—"}
-              {project.projectId ? ` · Project ID: ${project.projectId}` : ""}
-            </p>
-          ) : null}
         </div>
 
         <div className={styles.pMore}>
@@ -263,26 +225,6 @@ function ProjectCard({
           ) : null}
         </div>
       </div>
-
-      <div className={styles.cardSteps} aria-hidden="true">
-        {project.steps.map((step, index) => (
-          <span
-            key={step.id}
-            className={`${styles.miniStep} ${
-              step.state === "completed"
-                ? styles.miniDone
-                : step.state === "active"
-                  ? styles.miniActive
-                  : ""
-            }`}
-            title={PRE_INVOICE_WORKFLOW_STEPS[index]?.title}
-          >
-            {index + 1}
-          </span>
-        ))}
-      </div>
-
-      <p className={styles.nextAction}>{project.nextActionText}</p>
     </article>
   );
 }
