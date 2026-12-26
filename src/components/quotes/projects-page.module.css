@@ -1544,11 +1544,12 @@
 .cards {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
 }
 
 .pCard {
-  padding: 18px 20px;
+  padding: 10px 14px;
+  min-height: 84px;
   cursor: pointer;
   text-align: left;
   color: inherit;
@@ -1557,55 +1558,81 @@
 }
 
 .pCardSelected {
-  border-color: rgba(107, 164, 255, 0.55);
+  border-color: var(--blue);
   background: linear-gradient(
     180deg,
-    rgba(77, 141, 255, 0.08) 0%,
+    rgba(77, 141, 255, 0.1) 0%,
     rgba(255, 255, 255, 0.028) 100%
   );
-  box-shadow: 0 0 28px -16px var(--glow);
+  box-shadow: 0 0 0 1px var(--blue), 0 0 28px -16px var(--glow);
 }
 
 .pCardTop {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  min-height: 64px;
 }
 
 .pCardMeta {
   min-width: 0;
+  flex: 1;
 }
 
 .pNum {
   display: inline-flex;
-  padding: 3px 8px;
-  border-radius: 7px;
+  padding: 2px 7px;
+  border-radius: 6px;
   border: 1px solid var(--glass-brd);
   background: rgba(255, 255, 255, 0.04);
   font-size: 11px;
   font-weight: 500;
   color: var(--text-soft);
+  flex-shrink: 0;
 }
 
 .pTitleRow {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
+  min-width: 0;
 }
 
 .pTitleRow h3 {
   margin: 0;
-  font-size: 17px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
   font-weight: 600;
   color: #fff;
 }
 
+.pTitleRow .tag {
+  margin-top: 0;
+  padding: 2px 8px;
+}
+
+.pCardRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 3px;
+  min-width: 0;
+}
+
 .pCustomer {
-  margin: 8px 0 0;
-  font-size: 13.5px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
   color: var(--text-soft);
 }
 
@@ -1616,10 +1643,31 @@
 }
 
 .pPrice {
-  margin: 12px 0 0;
-  font-size: 22px;
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--blue-bright);
+}
+
+.pPricePending {
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-mute);
+}
+
+.pCreated {
+  font-size: 12px;
+  color: var(--text-mute);
+}
+
+.pStepLabel {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
 }
 
 .pFacts {
@@ -1782,6 +1830,12 @@
   }
   .btnNew {
     flex: 1;
+  }
+  .pCard {
+    min-height: 0;
+  }
+  .pTitleRow {
+    flex-wrap: wrap;
   }
   .micBtn,
   .stopBtn {
