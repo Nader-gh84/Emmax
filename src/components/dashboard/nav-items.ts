@@ -1,4 +1,5 @@
 import {
+  IconDocument,
   IconEmployee,
   IconHome,
   IconMicrophone,
@@ -6,7 +7,6 @@ import {
   IconSuppliers,
   IconUsers,
 } from "@/components/dashboard/icons";
-import { IconProjects } from "@/components/dashboard/workspace-icons";
 
 export const dashboardNavItems = [
   {
@@ -19,15 +19,15 @@ export const dashboardNavItems = [
   {
     label: "Create Quote",
     shortLabel: "New Quote",
-    href: "/dashboard/voice-quote-builder",
+    href: "/dashboard/projects",
     icon: IconMicrophone,
     highlight: true,
   },
   {
     label: "My Quotes",
     shortLabel: "Quotes",
-    href: "/dashboard/projects",
-    icon: IconProjects,
+    href: "/dashboard/quotes",
+    icon: IconDocument,
     highlight: false,
   },
   {

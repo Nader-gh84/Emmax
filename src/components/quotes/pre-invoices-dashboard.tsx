@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   IconCheckCircle,
@@ -16,10 +17,8 @@ import {
   CreateQuoteLabourModal,
   type CreateQuoteLabourConfirmPayload,
 } from "@/components/quotes/create-quote-labour-modal";
-import { PreInvoiceVoiceCapture } from "@/components/quotes/pre-invoice-voice-capture";
 import {
   ProjectsProcessColumn,
-  newProjectWorkflowSteps,
 } from "@/components/quotes/projects-process-column";
 import styles from "@/components/quotes/projects-page.module.css";
 import { QuotePdfPreviewModal } from "@/components/quotes/quote-pdf-preview-modal";
@@ -35,10 +34,11 @@ import {
   saveCreateQuoteLabour,
 } from "@/lib/pre-invoice-actions";
 import { deletePreInvoiceByQuoteId } from "@/lib/delete-pre-invoice";
+import { createClient } from "@/lib/supabase";
+import { loadPreInvoiceCards } from "@/lib/load-pre-invoice-cards";
 import {
   PRE_INVOICE_WORKFLOW_STEPS,
   buildPreInvoiceStats,
-  mapQuoteToPreInvoiceCard,
   type PreInvoiceProjectCard,
   type WorkflowStepId,
 } from "@/lib/pre-invoices";
@@ -48,9 +48,6 @@ import {
   sendQuoteEmailAndPersist,
   type QuoteActionState,
 } from "@/lib/quote-actions";
-import { createClient } from "@/lib/supabase";
-import type { MaterialOrder } from "@/types/material-order";
-import type { Project } from "@/types/project";
 import type { Quote } from "@/types/quote";
 import type { Supplier } from "@/types/supplier";
 import type { CustomerSelectionMode } from "@/lib/quotes";
@@ -292,7 +289,6 @@ function ProjectCard({
 export function PreInvoicesDashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const voiceSectionRef = useRef<HTMLDivElement | null>(null);
   const processSectionRef = useRef<HTMLDivElement | null>(null);
   const [cards, setCards] = useState<PreInvoiceProjectCard[]>([]);
   const [quotesById, setQuotesById] = useState<Record<string, Quote>>({});
@@ -308,83 +304,17 @@ export function PreInvoicesDashboard() {
   const [customerMode, setCustomerMode] =
     useState<CustomerSelectionMode>("existing");
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
-  const [captureProjectName, setCaptureProjectName] = useState("");
 
   const loadCards = useCallback(async () => {
     setError(null);
-    const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
-    if (!user) {
-      setCards([]);
-      setQuotesById({});
+    const result = await loadPreInvoiceCards();
+    if (result.error) {
+      setError(result.error);
       setIsLoading(false);
       return;
     }
-
-    const [{ data: quotes, error: quotesError }, { data: projects }, { data: orders }] =
-      await Promise.all([
-        supabase
-          .from("quotes")
-          .select("*")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false }),
-        supabase.from("projects").select("*").eq("user_id", user.id),
-        supabase
-          .from("material_orders")
-          .select("*")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false }),
-      ]);
-
-    if (quotesError) {
-      setError("Failed to load projects. Please try again.");
-      setIsLoading(false);
-      return;
-    }
-
-    const projectByQuoteId = new Map<string, Project>();
-    for (const project of (projects as Project[]) ?? []) {
-      if (project.quote_id) projectByQuoteId.set(project.quote_id, project);
-    }
-
-    const orderByProjectId = new Map<string, MaterialOrder>();
-    for (const order of (orders as MaterialOrder[]) ?? []) {
-      if (order.project_id && !orderByProjectId.has(order.project_id)) {
-        orderByProjectId.set(order.project_id, order);
-      }
-    }
-
-    const quoteMap: Record<string, Quote> = {};
-    const nextCards = ((quotes as Quote[]) ?? [])
-      .filter((quote) => {
-        const linkedProject = projectByQuoteId.get(quote.id) ?? null;
-        // Started projects leave this pipeline list — they live under Customer → Projects.
-        if (linkedProject?.status === "in_progress") {
-          return false;
-        }
-
-        const hasMaterials =
-          Array.isArray(quote.materials) && quote.materials.length > 0;
-        const hasProject = Boolean(linkedProject);
-        const sentSupplier = Boolean(quote.supplier_ack_token);
-        return (
-          hasMaterials || hasProject || sentSupplier || quote.status !== "draft"
-        );
-      })
-      .map((quote) => {
-        quoteMap[quote.id] = quote;
-        const project = projectByQuoteId.get(quote.id) ?? null;
-        const latestOrder = project?.id
-          ? orderByProjectId.get(project.id) ?? null
-          : null;
-        return mapQuoteToPreInvoiceCard(quote, project, latestOrder);
-      });
-
-    setQuotesById(quoteMap);
-    setCards(nextCards);
+    setQuotesById(result.quotesById);
+    setCards(result.cards);
     setIsLoading(false);
   }, []);
 
@@ -393,9 +323,21 @@ export function PreInvoicesDashboard() {
   }, [loadCards]);
 
   useEffect(() => {
-    const fromUrl = searchParams.get("quote") || searchParams.get("quoteId");
+    const fromUrl =
+      searchParams.get("selected") ||
+      searchParams.get("quote") ||
+      searchParams.get("quoteId");
     if (fromUrl) setSelectedQuoteId(fromUrl);
-  }, [searchParams]);
+    if (searchParams.get("saved") === "1") {
+      showFeedback("success", "Quote saved");
+      const params = new URLSearchParams(searchParams.toString());
+      params.delete("saved");
+      const qs = params.toString();
+      router.replace(qs ? `/dashboard/quotes?${qs}` : "/dashboard/quotes", {
+        scroll: false,
+      });
+    }
+  }, [searchParams, router]);
 
   const stats = useMemo(() => buildPreInvoiceStats(cards), [cards]);
 
@@ -410,39 +352,45 @@ export function PreInvoicesDashboard() {
 
   useEffect(() => {
     if (isLoading) return;
+    const fromUrl =
+      searchParams.get("selected") ||
+      searchParams.get("quote") ||
+      searchParams.get("quoteId");
     if (
       selectedQuoteId &&
+      !fromUrl &&
       !cards.some(
         (card) => card.quoteId === selectedQuoteId || card.id === selectedQuoteId
       )
     ) {
       setSelectedQuoteId(null);
     }
-  }, [cards, isLoading, selectedQuoteId]);
+  }, [cards, isLoading, searchParams, selectedQuoteId]);
 
-  // Single source of truth: the same `steps` array rendered on the project card.
-  const processTitle = selectedCard
-    ? selectedCard.title
-    : captureProjectName.trim() || "New project";
-  const processSteps = selectedCard
-    ? selectedCard.steps
-    : newProjectWorkflowSteps();
+  const processTitle = selectedCard?.title ?? "";
+  const processSteps = selectedCard?.steps ?? [];
 
   function selectProjectCard(card: PreInvoiceProjectCard) {
-    // Prefer quoteId — that is the pipeline identity shared with ?quote= deep links.
     const nextId = (card.quoteId || card.id || "").trim();
     if (!nextId) return;
     setSelectedQuoteId(nextId);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("selected", nextId);
+    params.delete("quote");
+    params.delete("quoteId");
+    router.replace(`/dashboard/quotes?${params.toString()}`, { scroll: false });
+  }
 
-    // On tablet/mobile the process column stacks above the list — bring it into view.
-    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1279px)").matches) {
-      window.requestAnimationFrame(() => {
-        processSectionRef.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
-    }
+  function clearSelectedCard() {
+    setSelectedQuoteId(null);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("selected");
+    params.delete("quote");
+    params.delete("quoteId");
+    const qs = params.toString();
+    router.replace(qs ? `/dashboard/quotes?${qs}` : "/dashboard/quotes", {
+      scroll: false,
+    });
   }
 
   const modalQuote =
@@ -479,14 +427,13 @@ export function PreInvoicesDashboard() {
 
     switch (stepId) {
       case "voice_materials": {
-        voiceSectionRef.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-        showFeedback(
-          "info",
-          "Use the recorder to extract or add materials for this project."
-        );
+        if (card.quoteId) {
+          router.push(
+            `/dashboard/voice-quote-builder?quote=${encodeURIComponent(card.quoteId)}`
+          );
+        } else {
+          router.push("/dashboard/projects");
+        }
         break;
       }
       case "send_supplier": {
@@ -827,6 +774,9 @@ export function PreInvoicesDashboard() {
       setActiveModal(null);
       setSendState(null);
     }
+    if (selectedQuoteId === quoteId || selectedQuoteId === card.id) {
+      clearSelectedCard();
+    }
 
     setActionBusy(true);
     setFeedback(null);
@@ -882,23 +832,11 @@ export function PreInvoicesDashboard() {
     <main className={styles.page}>
       <div className={styles.pageHead}>
         <div>
-          <h1>Create Quote</h1>
-          <p>
-            Tap the mic and describe the work and materials.
-          </p>
+          <h1>My Quotes</h1>
+          <p>Select a card to see its 10-step process.</p>
         </div>
         <div className={styles.headActions}>
-          <button
-            type="button"
-            className={styles.btnNew}
-            onClick={() => {
-              setSelectedQuoteId(null);
-              voiceSectionRef.current?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              });
-            }}
-          >
+          <Link href="/dashboard/projects" className={styles.btnNew}>
             <svg viewBox="0 0 16 16" fill="none">
               <path
                 d="M8 2.5v11M2.5 8h11"
@@ -907,39 +845,8 @@ export function PreInvoicesDashboard() {
                 strokeLinecap="round"
               />
             </svg>
-            New Quote
-          </button>
-        </div>
-      </div>
-
-      <div className={styles.grid}>
-        <div ref={voiceSectionRef}>
-          <PreInvoiceVoiceCapture
-            onProjectNameChange={setCaptureProjectName}
-            onProjectCreated={(quoteId) => {
-              setIsLoading(true);
-              if (quoteId) {
-                setSelectedQuoteId(quoteId);
-              }
-              void loadCards();
-            }}
-          />
-        </div>
-        <div ref={processSectionRef}>
-          <ProjectsProcessColumn
-            key={selectedCard?.quoteId || selectedCard?.id || "new-project"}
-            projectTitle={processTitle}
-            projectNumber={selectedCard?.projectNumber ?? null}
-            statusLabel={selectedCard?.statusLabel ?? null}
-            nextActionText={selectedCard?.nextActionText ?? null}
-            steps={processSteps}
-            busy={actionBusy}
-            interactive={Boolean(selectedCard)}
-            onStepAction={(stepId) => {
-              if (!selectedCard) return;
-              void handleStepAction(selectedCard, stepId);
-            }}
-          />
+            Create Quote
+          </Link>
         </div>
       </div>
 
@@ -952,79 +859,118 @@ export function PreInvoicesDashboard() {
                 ? styles.bannerSuccess
                 : styles.bannerInfo
           }`}
-          style={{ marginTop: 22 }}
+          style={{ marginBottom: 22 }}
         >
           {error || feedback?.message}
         </div>
       )}
 
-      <section className={styles.listSection}>
-        <div className={styles.listHead}>
-          <h2>My Quotes</h2>
-          <p>Select a card to see its 10-step process on the right.</p>
+      <div className={styles.quotesGrid}>
+        <div className={styles.quotesListCol}>
+          <section className={`${styles.listSection} ${styles.quotesList}`}>
+            <div className={styles.stats}>
+              {stats.map((stat) => (
+                <div key={stat.id} className={`${styles.card} ${styles.stat}`}>
+                  <span className={styles.statIcon}>{statIcon(stat.id, "h-4 w-4")}</span>
+                  <strong>{stat.count}</strong>
+                  <span>{stat.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className={styles.cards}>
+              {isLoading ? (
+                <div className={`${styles.card} ${styles.loading}`}>
+                  <span className={styles.spinner} />
+                  Loading quotes…
+                </div>
+              ) : cards.length === 0 ? (
+                <div className={`${styles.card} ${styles.emptyState}`}>
+                  <h2>No quotes yet</h2>
+                  <p>Create a quote to see it here with its 10-step process.</p>
+                  <Link href="/dashboard/projects" className={styles.btnNew}>
+                    Create Quote
+                  </Link>
+                </div>
+              ) : (
+                cards.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    busy={actionBusy}
+                    selected={
+                      selectedQuoteId === project.quoteId ||
+                      selectedQuoteId === project.id
+                    }
+                    onSelect={() => selectProjectCard(project)}
+                    onEdit={() => {
+                      if (!project.quoteId) return;
+                      router.push(
+                        `/dashboard/voice-quote-builder?quote=${project.quoteId}`
+                      );
+                    }}
+                    onViewPdf={() => {
+                      if (!project.quoteId || !project.pdfPath) {
+                        showFeedback(
+                          "error",
+                          "No quote PDF found yet. Create Quote first."
+                        );
+                        return;
+                      }
+                      setActiveModal({
+                        kind: "pdf_preview",
+                        quoteId: project.quoteId,
+                        pdfPath: project.pdfPath,
+                      });
+                    }}
+                    onDelete={() => void handleDeleteCard(project)}
+                  />
+                ))
+              )}
+            </div>
+          </section>
         </div>
 
-        <div className={styles.stats}>
-          {stats.map((stat) => (
-            <div key={stat.id} className={`${styles.card} ${styles.stat}`}>
-              <span className={styles.statIcon}>{statIcon(stat.id, "h-4 w-4")}</span>
-              <strong>{stat.count}</strong>
-              <span>{stat.label}</span>
-            </div>
-          ))}
-        </div>
-
-        <div className={styles.cards}>
-          {isLoading ? (
-            <div className={`${styles.card} ${styles.loading}`}>
-              <span className={styles.spinner} />
-              Loading quotes…
-            </div>
-          ) : cards.length === 0 ? (
-            <div className={`${styles.card} ${styles.emptyState}`}>
-              <h2>No quotes yet</h2>
-              <p>
-                Record materials above to start a quote in this pipeline. After Start
-                Project, it moves to the customer&apos;s Projects tab.
-              </p>
-            </div>
-          ) : (
-            cards.map((project) => (
-              <ProjectCard
-                key={project.id}
-                project={project}
+        <div
+          ref={processSectionRef}
+          className={`${styles.processPane} ${
+            selectedCard ? styles.processPaneOpen : ""
+          }`}
+        >
+          {selectedCard ? (
+            <>
+              <button
+                type="button"
+                className={styles.processBack}
+                onClick={clearSelectedCard}
+              >
+                Back
+              </button>
+              <ProjectsProcessColumn
+                key={selectedCard.quoteId || selectedCard.id}
+                projectTitle={processTitle}
+                projectNumber={selectedCard.projectNumber ?? null}
+                statusLabel={selectedCard.statusLabel ?? null}
+                nextActionText={selectedCard.nextActionText ?? null}
+                steps={processSteps}
                 busy={actionBusy}
-                selected={
-                  selectedQuoteId === project.quoteId ||
-                  selectedQuoteId === project.id
-                }
-                onSelect={() => selectProjectCard(project)}
-                onEdit={() => {
-                  if (!project.quoteId) return;
-                  router.push(
-                    `/dashboard/voice-quote-builder?quote=${project.quoteId}`
-                  );
+                interactive
+                onStepAction={(stepId) => {
+                  void handleStepAction(selectedCard, stepId);
                 }}
-                onViewPdf={() => {
-                  if (!project.quoteId || !project.pdfPath) {
-                    showFeedback(
-                      "error",
-                      "No quote PDF found yet. Create Quote first."
-                    );
-                    return;
-                  }
-                  setActiveModal({
-                    kind: "pdf_preview",
-                    quoteId: project.quoteId,
-                    pdfPath: project.pdfPath,
-                  });
-                }}
-                onDelete={() => void handleDeleteCard(project)}
               />
-            ))
+            </>
+          ) : (
+            <section className={`${styles.card} ${styles.process}`}>
+              <p className={styles.processEyebrow}>Project process</p>
+              <h2>Select a quote</h2>
+              <p className={styles.sub}>
+                Choose a card on the left to see its 10-step process.
+              </p>
+            </section>
           )}
         </div>
-      </section>
+      </div>
 
       {activeModal?.kind === "supplier" && modalQuote ? (
         <SendToSupplierModal

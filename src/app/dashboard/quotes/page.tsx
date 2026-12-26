@@ -1,15 +1,15 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PreInvoicesDashboard } from "@/components/quotes/pre-invoices-dashboard";
 
-export default function QuotesRedirectPage({
-  searchParams,
-}: {
-  searchParams: Record<string, string | string[] | undefined>;
-}) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(searchParams ?? {})) {
-    if (typeof value === "string") params.set(key, value);
-    else if (Array.isArray(value) && value[0]) params.set(key, value[0]);
-  }
-  const qs = params.toString();
-  redirect(qs ? `/dashboard/projects?${qs}` : "/dashboard/projects");
+export const metadata: Metadata = {
+  title: "My Quotes",
+};
+
+export default function QuotesPage() {
+  return (
+    <Suspense fallback={null}>
+      <PreInvoicesDashboard />
+    </Suspense>
+  );
 }

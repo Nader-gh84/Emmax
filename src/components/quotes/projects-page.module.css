@@ -119,6 +119,39 @@
   align-items: start;
 }
 
+.quotesGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.quotesListCol {
+  min-width: 0;
+}
+
+.quotesList {
+  margin-top: 0;
+}
+
+.processPane {
+  min-width: 0;
+}
+
+.processBack {
+  display: none;
+  margin-bottom: 12px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--glass-brd);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-soft);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .card {
   border: 1px solid var(--glass-brd);
   border-radius: 18px;
@@ -1699,6 +1732,10 @@
   color: var(--text-mute);
 }
 
+.emptyState .btnNew {
+  margin: 18px auto 0;
+}
+
 .loading {
   display: flex;
   align-items: center;
@@ -1727,8 +1764,27 @@
   .grid {
     grid-template-columns: 1fr;
   }
+  .quotesGrid {
+    grid-template-columns: 1fr;
+  }
   .process {
     order: -1;
+  }
+  .processPane {
+    display: none;
+  }
+  .processPaneOpen {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    overflow: auto;
+    padding: 16px 12px 32px;
+    background: var(--night-900);
+  }
+  .processBack {
+    display: inline-flex;
+    align-items: center;
   }
   .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));

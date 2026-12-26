@@ -1,5 +1,6 @@
 import {
   IconCalendar,
+  IconDocument,
   IconEmployee,
   IconHome,
   IconInbox,
@@ -41,6 +42,12 @@ export const workspaceNavItems = [
     icon: IconProjects,
   },
   {
+    label: "My Quotes",
+    href: "/dashboard/quotes",
+    matchPath: "/dashboard/quotes",
+    icon: IconDocument,
+  },
+  {
     label: "Employee",
     href: "/dashboard/employees",
     matchPath: "/dashboard/employees",
@@ -72,7 +79,7 @@ export function isWorkspaceNavItemActive(
   if (item.matchPath === "/dashboard/projects") {
     return (
       pathname.startsWith("/dashboard/projects") ||
-      pathname.startsWith("/dashboard/quotes")
+      pathname.startsWith("/dashboard/voice-quote-builder")
     );
   }
 
