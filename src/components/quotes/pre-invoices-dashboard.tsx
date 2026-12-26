@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -19,6 +19,7 @@ import {
 } from "@/components/quotes/create-quote-labour-modal";
 import {
   ProjectsProcessColumn,
+  newProjectWorkflowSteps,
 } from "@/components/quotes/projects-process-column";
 import styles from "@/components/quotes/projects-page.module.css";
 import { QuotePdfPreviewModal } from "@/components/quotes/quote-pdf-preview-modal";
@@ -286,10 +287,32 @@ function ProjectCard({
   );
 }
 
+function pickQuoteId(
+  cards: PreInvoiceProjectCard[],
+  quotesById: Record<string, Quote>,
+  preferred: string | null
+): string | null {
+  if (preferred) {
+    const match = cards.find(
+      (card) => card.quoteId === preferred || card.id === preferred
+    );
+    if (match) return (match.quoteId || match.id).trim() || null;
+  }
+  if (cards.length === 0) return null;
+  const ranked = [...cards].sort((a, b) => {
+    const quoteA = a.quoteId ? quotesById[a.quoteId] : undefined;
+    const quoteB = b.quoteId ? quotesById[b.quoteId] : undefined;
+    const timeA = quoteA?.updated_at || quoteA?.created_at || "";
+    const timeB = quoteB?.updated_at || quoteB?.created_at || "";
+    return timeB.localeCompare(timeA);
+  });
+  const top = ranked[0];
+  return (top?.quoteId || top?.id || "").trim() || null;
+}
+
 export function PreInvoicesDashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const processSectionRef = useRef<HTMLDivElement | null>(null);
   const [cards, setCards] = useState<PreInvoiceProjectCard[]>([]);
   const [quotesById, setQuotesById] = useState<Record<string, Quote>>({});
   const [isLoading, setIsLoading] = useState(true);
@@ -323,11 +346,6 @@ export function PreInvoicesDashboard() {
   }, [loadCards]);
 
   useEffect(() => {
-    const fromUrl =
-      searchParams.get("selected") ||
-      searchParams.get("quote") ||
-      searchParams.get("quoteId");
-    if (fromUrl) setSelectedQuoteId(fromUrl);
     if (searchParams.get("saved") === "1") {
       showFeedback("success", "Quote saved");
       const params = new URLSearchParams(searchParams.toString());
@@ -356,16 +374,27 @@ export function PreInvoicesDashboard() {
       searchParams.get("selected") ||
       searchParams.get("quote") ||
       searchParams.get("quoteId");
-    if (
-      selectedQuoteId &&
-      !fromUrl &&
-      !cards.some(
-        (card) => card.quoteId === selectedQuoteId || card.id === selectedQuoteId
-      )
-    ) {
-      setSelectedQuoteId(null);
+    if (fromUrl) {
+      const matched = pickQuoteId(cards, quotesById, fromUrl);
+      if (matched) {
+        if (matched !== selectedQuoteId) {
+          setSelectedQuoteId(matched);
+        }
+        return;
+      }
     }
-  }, [cards, isLoading, searchParams, selectedQuoteId]);
+    const stillValid =
+      Boolean(selectedQuoteId) &&
+      cards.some(
+        (card) =>
+          card.quoteId === selectedQuoteId || card.id === selectedQuoteId
+      );
+    if (stillValid) return;
+    const nextId = pickQuoteId(cards, quotesById, null);
+    if (nextId !== selectedQuoteId) {
+      setSelectedQuoteId(nextId);
+    }
+  }, [cards, isLoading, quotesById, searchParams, selectedQuoteId]);
 
   const processTitle = selectedCard?.title ?? "";
   const processSteps = selectedCard?.steps ?? [];
@@ -379,18 +408,6 @@ export function PreInvoicesDashboard() {
     params.delete("quote");
     params.delete("quoteId");
     router.replace(`/dashboard/quotes?${params.toString()}`, { scroll: false });
-  }
-
-  function clearSelectedCard() {
-    setSelectedQuoteId(null);
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("selected");
-    params.delete("quote");
-    params.delete("quoteId");
-    const qs = params.toString();
-    router.replace(qs ? `/dashboard/quotes?${qs}` : "/dashboard/quotes", {
-      scroll: false,
-    });
   }
 
   const modalQuote =
@@ -775,7 +792,23 @@ export function PreInvoicesDashboard() {
       setSendState(null);
     }
     if (selectedQuoteId === quoteId || selectedQuoteId === card.id) {
-      clearSelectedCard();
+      const remaining = previousCards.filter((item) => item.id !== card.id);
+      const remainingQuotes = { ...previousQuotes };
+      delete remainingQuotes[quoteId];
+      const nextId = pickQuoteId(remaining, remainingQuotes, null);
+      setSelectedQuoteId(nextId);
+      const params = new URLSearchParams(searchParams.toString());
+      if (nextId) {
+        params.set("selected", nextId);
+      } else {
+        params.delete("selected");
+      }
+      params.delete("quote");
+      params.delete("quoteId");
+      const qs = params.toString();
+      router.replace(qs ? `/dashboard/quotes?${qs}` : "/dashboard/quotes", {
+        scroll: false,
+      });
     }
 
     setActionBusy(true);
@@ -931,43 +964,29 @@ export function PreInvoicesDashboard() {
           </section>
         </div>
 
-        <div
-          ref={processSectionRef}
-          className={`${styles.processPane} ${
-            selectedCard ? styles.processPaneOpen : ""
-          }`}
-        >
+        <div className={styles.processPane}>
           {selectedCard ? (
-            <>
-              <button
-                type="button"
-                className={styles.processBack}
-                onClick={clearSelectedCard}
-              >
-                Back
-              </button>
-              <ProjectsProcessColumn
-                key={selectedCard.quoteId || selectedCard.id}
-                projectTitle={processTitle}
-                projectNumber={selectedCard.projectNumber ?? null}
-                statusLabel={selectedCard.statusLabel ?? null}
-                nextActionText={selectedCard.nextActionText ?? null}
-                steps={processSteps}
-                busy={actionBusy}
-                interactive
-                onStepAction={(stepId) => {
-                  void handleStepAction(selectedCard, stepId);
-                }}
-              />
-            </>
+            <ProjectsProcessColumn
+              key={selectedCard.quoteId || selectedCard.id}
+              projectTitle={processTitle}
+              projectNumber={selectedCard.projectNumber ?? null}
+              statusLabel={selectedCard.statusLabel ?? null}
+              nextActionText={selectedCard.nextActionText ?? null}
+              steps={processSteps}
+              busy={actionBusy}
+              interactive
+              onStepAction={(stepId) => {
+                void handleStepAction(selectedCard, stepId);
+              }}
+            />
           ) : (
-            <section className={`${styles.card} ${styles.process}`}>
-              <p className={styles.processEyebrow}>Project process</p>
-              <h2>Select a quote</h2>
-              <p className={styles.sub}>
-                Choose a card on the left to see its 10-step process.
-              </p>
-            </section>
+            <ProjectsProcessColumn
+              projectTitle="New quote"
+              steps={newProjectWorkflowSteps()}
+              busy={false}
+              interactive={false}
+              onStepAction={() => undefined}
+            />
           )}
         </div>
       </div>
