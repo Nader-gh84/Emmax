@@ -108,7 +108,7 @@ function tagForStep(
     return { label: "Done", className: `${styles.tag} ${styles.tagDone}` };
   }
   if (state === "active") {
-    // Unselected "new project" ladder must not look like a real project's Current step.
+    // Unselected "new quote" ladder must not look like a real quote's Current step.
     if (!interactive) {
       return { label: "Start", className: `${styles.tag} ${styles.tagActive}` };
     }
@@ -148,7 +148,7 @@ export function ProjectsProcessColumn({
   interactive: boolean;
   onStepAction: (stepId: WorkflowStepId) => void;
 }) {
-  const heading = projectTitle.trim() || "New project";
+  const heading = projectTitle.trim() || "New quote";
   const waitingCopy = nextActionText?.trim() || null;
   const activeStepRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,7 +174,7 @@ export function ProjectsProcessColumn({
 
   return (
     <section className={`${styles.card} ${styles.process}`}>
-      <p className={styles.processEyebrow}>Project process</p>
+      <p className={styles.processEyebrow}>Quote process</p>
       <h2>{heading}</h2>
       {interactive ? (
         <div className={styles.processMeta}>

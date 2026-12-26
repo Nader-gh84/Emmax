@@ -1767,25 +1767,6 @@
   .quotesGrid {
     grid-template-columns: 1fr;
   }
-  .process {
-    order: -1;
-  }
-  .processPane {
-    display: none;
-  }
-  .processPaneOpen {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-    overflow: auto;
-    padding: 16px 12px 32px;
-    background: var(--night-900);
-  }
-  .processBack {
-    display: inline-flex;
-    align-items: center;
-  }
   .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

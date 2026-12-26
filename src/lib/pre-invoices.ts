@@ -118,13 +118,13 @@ export const PRE_INVOICE_WORKFLOW_STEPS: WorkflowStepDefinition[] = [
   {
     id: "schedule_project",
     number: 9,
-    title: "Schedule Project",
+    title: "Schedule Quote",
     description: "Set dates and assign crew",
   },
   {
     id: "start_project",
     number: 10,
-    title: "Start Project",
+    title: "Start Quote",
     description: "Kick off the job",
   },
 ];
@@ -288,19 +288,19 @@ export function mapQuoteToPreInvoiceCard(
     actionLabel = "Set Start Date";
     statusLabel = "Materials Ready";
     statusTone = "ready";
-    nextActionText = "Next Action: Schedule the project start date";
+    nextActionText = "Next Action: Schedule the quote start date";
   } else if (completedThrough === 9) {
     activeStep = 10;
-    actionLabel = "Start Project";
+    actionLabel = "Start Quote";
     statusLabel = "Ready to Start";
     statusTone = "start";
-    nextActionText = "Next Action: Start the project";
+    nextActionText = "Next Action: Start the quote";
   } else {
     activeStep = 10;
     actionLabel = null;
     statusLabel = "In Progress";
     statusTone = "start";
-    nextActionText = "Project has been started";
+    nextActionText = "Quote has been started";
   }
 
   const completedDates: Partial<Record<number, string | null>> = {
