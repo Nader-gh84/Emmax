@@ -39,6 +39,7 @@ export function getNotificationModalKind(
   switch (notification.type) {
     case "quote_accepted":
     case "quote_declined":
+    case "change_requested":
       return "quote";
     case "supplier_price":
     case "materials_confirmed":

@@ -13,6 +13,8 @@ function typeLabel(type: string): string {
       return "Draft Project";
     case "employee_clock":
       return "Employee Clock";
+    case "change_requested":
+      return "Changes requested";
     default:
       return "Notification";
   }
